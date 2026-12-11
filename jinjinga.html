@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>진진가 — 진짜 진짜 가짜, 누구게?</title>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@400;700;900&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#fff8ec; --ink:#2b2340; --muted:#7a7290; --card:#ffffff;
+  --true:#2fb37a; --fake:#ff5a5f; --pri:#6c5ce7; --pri2:#a29bfe; --sun:#ffc93c; --sky:#4dabf7;
+  --line:#eadfcb;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font-family:'Noto Sans KR',sans-serif}
+body{min-height:100vh;background-image:radial-gradient(circle at 10% 10%,#ffe9b8 0 120px,transparent 121px),radial-gradient(circle at 92% 85%,#e3dcff 0 160px,transparent 161px)}
+.wrap{max-width:760px;margin:0 auto;padding:24px 18px 60px}
+.wide{max-width:1200px}
+h1,h2,h3,.jua{font-family:'Jua',sans-serif;font-weight:400;letter-spacing:.5px}
+.logo{font-family:'Jua';font-size:44px;text-align:center;margin:8px 0 2px}
+.logo b{color:var(--true)} .logo i{font-style:normal;color:var(--fake)}
+.sub{text-align:center;color:var(--muted);margin:0 0 22px}
+.card{background:var(--card);border:3px solid var(--line);border-radius:22px;padding:22px;box-shadow:0 6px 0 var(--line);margin-bottom:18px}
+label.f{display:block;font-weight:700;margin:12px 0 6px}
+input[type=text],input[type=number],input[type=tel],textarea{width:100%;font:inherit;font-size:20px;padding:12px 14px;border:3px solid var(--line);border-radius:14px;background:#fffdf8;outline:none}
+input:focus,textarea:focus{border-color:var(--pri2)}
+textarea{resize:none;min-height:64px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;font-family:'Jua';font-size:22px;border:none;border-radius:16px;padding:14px 22px;cursor:pointer;background:var(--pri);color:#fff;box-shadow:0 5px 0 #4b3fc0;transition:transform .08s}
+.btn:active{transform:translateY(3px);box-shadow:0 2px 0 #4b3fc0}
+.btn.big{width:100%;font-size:26px;padding:18px}
+.btn.ghost{background:#fff;color:var(--ink);border:3px solid var(--line);box-shadow:0 5px 0 var(--line)}
+.btn.red{background:var(--fake);box-shadow:0 5px 0 #c93a3f}
+.btn.green{background:var(--true);box-shadow:0 5px 0 #1f8a5c}
+.btn.sun{background:var(--sun);color:var(--ink);box-shadow:0 5px 0 #d9a21c}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+.center{text-align:center}
+.muted{color:var(--muted)}
+.err{color:var(--fake);font-weight:700;min-height:24px;margin-top:8px}
+.hidden{display:none!important}
+.pill{display:inline-block;padding:4px 12px;border-radius:999px;background:#f1ecff;color:var(--pri);font-weight:700;font-size:15px}
+
+/* 문장 쓰기 */
+.stmt{display:flex;gap:10px;align-items:stretch;margin-bottom:12px}
+.stmt .no{font-family:'Jua';font-size:26px;width:44px;display:flex;align-items:center;justify-content:center;background:#f1ecff;border-radius:12px;color:var(--pri)}
+.stmt textarea{flex:1}
+.fakepick{width:92px;border:3px solid var(--line);border-radius:14px;background:#fff;font-family:'Jua';font-size:17px;cursor:pointer;color:var(--muted)}
+.fakepick.on{background:var(--fake);border-color:var(--fake);color:#fff}
+.cnt{font-size:13px;color:var(--muted);text-align:right;margin:-8px 0 8px}
+.tip{background:#fff4d6;border-radius:14px;padding:12px 16px;font-size:15px;line-height:1.7}
+
+/* 고르기 */
+.choice{display:block;width:100%;text-align:left;font-size:20px;padding:16px 18px;margin-bottom:10px;border:3px solid var(--line);border-radius:16px;background:#fff;cursor:pointer;font-family:'Noto Sans KR';line-height:1.5}
+.choice .tag{font-family:'Jua';display:inline-block;width:34px;height:34px;line-height:34px;text-align:center;border-radius:10px;background:#f1ecff;color:var(--pri);margin-right:10px}
+.choice.on{border-color:var(--fake);background:#fff0f0}
+.choice.on .tag{background:var(--fake);color:#fff}
+.nums{display:grid;grid-template-columns:repeat(auto-fill,minmax(62px,1fr));gap:8px}
+.num{font-family:'Jua';font-size:22px;padding:12px 0;border:3px solid var(--line);border-radius:14px;background:#fff;cursor:pointer}
+.num.on{background:var(--sky);border-color:var(--sky);color:#fff}
+.num.done{background:var(--true);border-color:var(--true);color:#fff}
+.num.off{opacity:.35}
+
+/* 교사 화면 */
+.roomcode{font-family:'Jua';font-size:120px;line-height:1;color:var(--pri);letter-spacing:10px}
+.bar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+.round{font-family:'Jua';font-size:30px}
+.tv-stmt{position:relative;display:flex;align-items:center;gap:22px;background:#fff;border:4px solid var(--line);border-radius:26px;padding:26px 30px;margin-bottom:18px;box-shadow:0 7px 0 var(--line);transition:all .35s}
+.tv-stmt .tag{font-family:'Jua';font-size:44px;min-width:70px;height:70px;border-radius:20px;background:#f1ecff;color:var(--pri);display:flex;align-items:center;justify-content:center}
+.tv-stmt .txt{font-size:38px;font-weight:700;line-height:1.35;flex:1;word-break:keep-all}
+.tv-stmt .votes{min-width:150px;text-align:right}
+.tv-stmt .vbar{height:16px;border-radius:8px;background:#eee;overflow:hidden;margin-top:6px}
+.tv-stmt .vbar i{display:block;height:100%;background:var(--pri2);width:0;transition:width .6s}
+.tv-stmt .vn{font-family:'Jua';font-size:28px}
+.tv-stmt.isfake{border-color:var(--fake);background:#fff0f0;box-shadow:0 7px 0 #ffb3b5;transform:scale(1.02)}
+.tv-stmt.isfake .tag{background:var(--fake);color:#fff}
+.tv-stmt.istrue{border-color:var(--true);background:#effbf5;box-shadow:0 7px 0 #a9e6c9}
+.tv-stmt.istrue .tag{background:var(--true);color:#fff}
+.stamp{position:absolute;right:190px;top:50%;transform:translateY(-50%) rotate(-12deg);font-family:'Jua';font-size:40px;padding:4px 18px;border:5px solid;border-radius:14px;opacity:0;transition:opacity .3s .2s}
+.isfake .stamp{color:var(--fake);opacity:.9}
+.istrue .stamp{color:var(--true);opacity:.9}
+.who{display:flex;align-items:center;justify-content:center;gap:40px;flex-wrap:wrap;background:#fff;border:4px solid var(--sun);border-radius:28px;padding:26px;box-shadow:0 7px 0 #f3d98a;margin-top:6px}
+.who .n{font-family:'Jua';font-size:130px;line-height:1;color:var(--ink)}
+.who .n small{font-size:56px}
+.who .msg{font-size:26px;line-height:1.6}
+.pop{animation:pop .5s cubic-bezier(.2,1.6,.4,1)}
+@keyframes pop{from{transform:scale(.3);opacity:0}to{transform:scale(1);opacity:1}}
+.sgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(70px,1fr));gap:10px}
+.sgrid div{font-family:'Jua';font-size:26px;text-align:center;padding:10px 0;border-radius:14px;background:#f3efe6;color:#b9b0a0}
+.sgrid div.ok{background:var(--true);color:#fff}
+.rank{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
+.rank .r{background:#fff;border:3px solid var(--line);border-radius:18px;padding:14px 18px;display:flex;justify-content:space-between;align-items:center;font-family:'Jua';font-size:26px}
+.rank .r:nth-child(1){border-color:#f5c542;background:#fff8dc}
+.rank .r:nth-child(2){border-color:#c9ced6}
+.rank .r:nth-child(3){border-color:#e0a36b}
+.award{display:flex;gap:16px;flex-wrap:wrap;justify-content:center;margin:10px 0 22px}
+.award .a{background:#fff;border:3px solid var(--line);border-radius:20px;padding:16px 26px;text-align:center}
+.award .a .t{font-family:'Jua';font-size:22px;color:var(--muted)}
+.award .a .v{font-family:'Jua';font-size:44px}
+.big-emoji{font-size:72px;text-align:center}
+.result{font-family:'Jua';font-size:30px;text-align:center;margin:10px 0}
+.foot{display:flex;justify-content:space-between;align-items:center;margin-top:20px;gap:10px;flex-wrap:wrap}
+.toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:12px 22px;border-radius:999px;font-weight:700;opacity:0;transition:opacity .3s;pointer-events:none;z-index:9}
+.toast.show{opacity:1}
+@media(max-width:700px){.tv-stmt .txt{font-size:24px}.roomcode{font-size:80px}.stamp{right:12px;top:10px;transform:rotate(-12deg);font-size:24px}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div class="toast" id="toast"></div>
+
+<script>
+/* ── 파이어베이스 (사회 프로젝트 vibe-ba579에 임시로 — 1월에 기타 게임 프로젝트로 옮길 예정) ── */
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyBm3ivwvaxwKzlFgITgYzfUlGZNV488mC8",
+  authDomain: "vibe-ba579.firebaseapp.com",
+  databaseURL: "https://vibe-ba579-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "vibe-ba579",
+  storageBucket: "vibe-ba579.firebasestorage.app",
+  messagingSenderId: "875537548934",
+  appId: "1:875537548934:web:02849083e528b4261fb307"
+};
+let db = null;
+try { firebase.initializeApp(FIREBASE_CONFIG); db = firebase.database(); } catch (e) { console.log(e); }
+const ROOT = 'jinjinga';
+const STALE_MS = 12 * 60 * 60 * 1000; // 12시간 지난 방 번호는 다시 쓸 수 있음
+const MAXLEN = 60;
+
+const IS_TEACHER = location.hash.replace('#', '').toLowerCase() === 'teacher';
+const $app = document.getElementById('app');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const TAGS = ['①', '②', '③'];
+const sortNums = a => a.slice().sort((x, y) => (+x) - (+y));
+function toast(m) { const t = document.getElementById('toast'); t.textContent = m; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 2000); }
+function store(k, v) { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+function load(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
+function shuffle(a) { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+const roomRef = r => db.ref(`${ROOT}/${r}`);
+
+/* ── 점수 계산 (교사·학생 공통) ──
+   가짜 맞히기 +1, 주인공 맞히기 +2, 주인공은 가짜에 속은 친구 1명당 +1 */
+function computeScores(room) {
+  const meta = room.meta || {}, subs = room.subs || {}, votes = room.votes || {};
+  const order = meta.order || [];
+  const sc = {}, fooled = {}, detect = {};
+  const add = (n, p) => { sc[n] = (sc[n] || 0) + p; };
+  const lastDone = meta.phase === 'end' ? order.length - 1 : (meta.step === 'vote' ? meta.idx - 1 : meta.idx);
+  for (let i = 0; i <= lastDone && i < order.length; i++) {
+    const author = order[i], s = subs[author]; if (!s) continue;
+    const vs = votes[i] || {};
+    const showWho = meta.phase === 'end' || i < meta.idx || meta.step === 'who';
+    for (const [n, v] of Object.entries(vs)) {
+      if (n === author) continue;
+      if (v.f === s.f) { add(n, 1); } else { add(author, 1); fooled[author] = (fooled[author] || 0) + 1; }
+      if (showWho && String(v.w) === String(author)) { add(n, 2); detect[n] = (detect[n] || 0) + 1; }
+    }
+  }
+  return { sc, fooled, detect };
+}
+
+/* ═════════════ 학생 화면 ═════════════ */
+const S = { room: null, num: null, data: null, off: null, draft: null, pickF: null, pickW: null, curKey: null, editing: false };
+
+function studentStart() {
+  const saved = load('jjg_student');
+  $app.innerHTML = `
+  <div class="wrap">
+    <p style="margin:0"><a href="index.html" style="color:var(--muted);text-decoration:none">◀ 친해지기 활동</a></p>
+    <div class="logo"><b>진</b><b>진</b><i>가</i> 🕵️</div>
+    <p class="sub">진짜 2개, 가짜 1개! 그리고… 누구의 이야기일까?</p>
+    <div class="card">
+      <label class="f">방 번호 (선생님 화면의 4자리)</label>
+      <input id="iRoom" type="tel" inputmode="numeric" maxlength="4" placeholder="예: 3721" value="${esc(saved?.room || '')}">
+      <label class="f">내 번호</label>
+      <input id="iNum" type="tel" inputmode="numeric" maxlength="3" placeholder="예: 7" value="${esc(saved?.num || '')}">
+      <div class="err" id="jErr"></div>
+      <button class="btn big" id="bJoin">들어가기 🚪</button>
+    </div>
+  </div>`;
+  const go = async () => {
+    const r = document.getElementById('iRoom').value.trim();
+    const n = String(parseInt(document.getElementById('iNum').value.trim(), 10) || '');
+    const e = document.getElementById('jErr');
+    if (!/^\d{4}$/.test(r)) return e.textContent = '방 번호 4자리를 확인해 주세요.';
+    if (!/^\d{1,3}$/.test(n) || n === '0') return e.textContent = '내 번호를 숫자로 적어 주세요.';
+    if (!db) return e.textContent = '인터넷 연결을 확인해 주세요.';
+    e.textContent = '확인하는 중…';
+    try {
+      const snap = await roomRef(r).child('meta').get();
+      if (!snap.exists()) return e.textContent = '그런 방이 없어요. 방 번호를 다시 확인해 주세요.';
+    } catch (er) { return e.textContent = '연결에 실패했어요. 잠시 뒤 다시 해 주세요.'; }
+    S.room = r; S.num = n; store('jjg_student', { room: r, num: n });
+    studentListen();
+  };
+  document.getElementById('bJoin').onclick = go;
+  document.getElementById('iNum').onkeydown = ev => { if (ev.key === 'Enter') go(); };
+}
+
+function studentListen() {
+  if (S.off) S.off();
+  const ref = roomRef(S.room);
+  const cb = ref.on('value', snap => { S.data = snap.val() || {}; studentRender(); });
+  S.off = () => ref.off('value', cb);
+}
+
+function studentHeader() {
+  return `<div class="bar"><span class="pill">방 ${esc(S.room)}</span><span class="pill">${esc(S.num)}번</span></div>`;
+}
+
+function studentRender() {
+  const d = S.data, meta = d.meta;
+  if (!meta) { $app.innerHTML = `<div class="wrap"><div class="card center"><h2>방이 사라졌어요</h2><button class="btn" onclick="leaveRoom()">처음으로</button></div></div>`; return; }
+  if (meta.phase === 'write') return studentWrite();
+  if (meta.phase === 'play') return studentPlay();
+  if (meta.phase === 'end') return studentEnd();
+}
+
+function leaveRoom() { if (S.off) S.off(); S.off = null; store('jjg_student', null); studentStart(); }
+
+function studentWrite() {
+  const mine = (S.data.subs || {})[S.num];
+  // 입력 중이면 화면을 다시 그리지 않음 (다른 친구 제출 때문에 글이 지워지지 않게)
+  if (document.getElementById('wForm') && !S.justSent) return updateWriteStatus(mine);
+  S.justSent = false;
+  if (!S.draft) S.draft = mine ? { s: mine.s.slice(), f: mine.f } : { s: ['', '', ''], f: null };
+  $app.innerHTML = `
+  <div class="wrap">
+    ${studentHeader()}
+    <div class="card" id="wForm">
+      <h2 style="margin-top:0">나에 대한 문장 3개를 써요 ✍️</h2>
+      <div class="tip">
+        • <b>2개는 진짜</b>, <b>1개는 가짜</b>로 써요. 가짜 문장 옆의 <b style="color:var(--fake)">가짜!</b> 단추를 눌러요.<br>
+        • 이름은 쓰지 않아요. 친구들이 <b>누구 이야기인지</b>도 맞혀야 하니까요 🤫<br>
+        • 너무 쉬운 문장보다 <b>진짜 같은 가짜</b>, <b>가짜 같은 진짜</b>가 재밌어요.<br>
+        • 친구가 속상할 내용, 집 주소·전화번호 같은 정보는 쓰지 않아요.<br>
+        <span class="muted">예) 나는 오이를 못 먹는다 / 나는 비행기를 타 본 적이 없다 / 나는 줄넘기 2단 뛰기를 50번 한다</span>
+      </div>
+      <div style="height:14px"></div>
+      ${[0, 1, 2].map(i => `
+        <div class="stmt">
+          <div class="no">${i + 1}</div>
+          <textarea id="t${i}" maxlength="${MAXLEN}" placeholder="나는 …">${esc(S.draft.s[i])}</textarea>
+          <button class="fakepick ${S.draft.f === i ? 'on' : ''}" data-i="${i}">${S.draft.f === i ? '가짜! 🤥' : '가짜?'}</button>
+        </div>
+        <div class="cnt" id="c${i}">${S.draft.s[i].length}/${MAXLEN}</div>`).join('')}
+      <div class="err" id="wErr"></div>
+      <button class="btn big green" id="bSend">${mine ? '고쳐서 다시 내기' : '다 썼어요! 내기 📮'}</button>
+      <p class="center muted" id="wStat"></p>
+    </div>
+  </div>`;
+  [0, 1, 2].forEach(i => {
+    const t = document.getElementById('t' + i);
+    t.oninput = () => { S.draft.s[i] = t.value.replace(/\n/g, ' '); document.getElementById('c' + i).textContent = `${t.value.length}/${MAXLEN}`; };
+  });
+  document.querySelectorAll('.fakepick').forEach(b => b.onclick = () => {
+    S.draft.f = +b.dataset.i;
+    document.querySelectorAll('.fakepick').forEach(x => { const on = +x.dataset.i === S.draft.f; x.classList.toggle('on', on); x.textContent = on ? '가짜! 🤥' : '가짜?'; });
+  });
+  document.getElementById('bSend').onclick = async () => {
+    const e = document.getElementById('wErr');
+    const s = S.draft.s.map(x => x.trim());
+    if (s.some(x => x.length < 4)) return e.textContent = '세 문장을 모두 조금 더 자세히 써 주세요.';
+    if (S.draft.f === null) return e.textContent = '어느 문장이 가짜인지 [가짜?] 단추를 눌러 주세요.';
+    e.textContent = '';
+    try {
+      await roomRef(S.room).child('subs/' + S.num).set({ s, f: S.draft.f, ts: firebase.database.ServerValue.TIMESTAMP });
+      toast('제출 완료! 🎉'); S.justSent = true; studentWrite();
+    } catch (er) { e.textContent = '보내지 못했어요. 선생님이 게임을 이미 시작했을 수 있어요.'; }
+  };
+  updateWriteStatus(mine);
+}
+function updateWriteStatus(mine) {
+  const st = document.getElementById('wStat'); if (!st) return;
+  const n = Object.keys(S.data.subs || {}).length;
+  st.innerHTML = mine ? `✅ 냈어요! 게임이 시작되기 전까지는 고칠 수 있어요.<br>지금까지 ${n}명이 냈어요.` : `지금까지 ${n}명이 냈어요.`;
+}
+
+function studentPlay() {
+  const d = S.data, meta = d.meta, subs = d.subs || {};
+  const author = meta.order[meta.idx], s = subs[author];
+  const key = meta.idx;
+  if (S.curKey !== key) { S.curKey = key; S.pickF = null; S.pickW = null; S.editing = false; }
+  const myVote = ((d.votes || {})[key] || {})[S.num];
+  const head = `${studentHeader()}<p class="center muted jua" style="font-size:20px;margin:0 0 10px">${meta.idx + 1}번째 친구 / 모두 ${meta.order.length}명</p>`;
+  const { sc } = computeScores(d);
+  const myScore = `<p class="center muted">내 점수: <b style="color:var(--pri);font-size:20px">${sc[S.num] || 0}점</b></p>`;
+
+  if (author === S.num) {
+    const vs = (d.votes || {})[key] || {};
+    const total = Object.keys(vs).length;
+    const fooled = Object.values(vs).filter(v => v.f !== s.f).length;
+    $app.innerHTML = `<div class="wrap">${head}<div class="card center">
+      <div class="big-emoji">😎</div>
+      <h2>지금은 <span style="color:var(--fake)">내 문장</span> 차례!</h2>
+      <p style="font-size:20px">들키지 않게 <b>표정 관리</b>를 해요.<br>${meta.step === 'vote' ? `친구 ${total}명이 골랐어요…` : `<b style="color:var(--fake);font-size:26px">${fooled}명</b>이 내 가짜에 속았어요! (+${fooled}점)`}</p>
+      ${meta.step === 'who' ? `<p class="jua" style="font-size:22px">진짜 문장 이야기를 조금 더 들려주세요 🎤</p>` : ''}
+    </div>${myScore}</div>`;
+    return;
+  }
+  if (!s) { $app.innerHTML = `<div class="wrap">${head}<div class="card center">잠시만 기다려 주세요…</div></div>`; return; }
+  const perm = meta.perm || [0, 1, 2];
+  const others = sortNums((meta.order || []).filter(n => n !== S.num));
+
+  if (meta.step === 'vote') {
+    if (myVote && !S.editing) {
+      $app.innerHTML = `<div class="wrap">${head}<div class="card center">
+        <div class="big-emoji">📮</div><h2>냈어요!</h2>
+        <p style="font-size:19px">가짜: <b>${TAGS[perm.indexOf(myVote.f)]}</b> · 주인공: <b>${esc(myVote.w)}번</b></p>
+        <p class="muted">선생님이 정답을 공개하기 전까지 바꿀 수 있어요.</p>
+        <button class="btn ghost" id="bEdit">다시 고르기</button></div>${myScore}</div>`;
+      document.getElementById('bEdit').onclick = () => { S.editing = true; S.pickF = myVote.f; S.pickW = String(myVote.w); studentPlay(); };
+      return;
+    }
+    $app.innerHTML = `<div class="wrap">${head}
+      <div class="card">
+        <h3 style="margin-top:0">1. 가짜 문장은 어느 것일까? 🤥</h3>
+        ${perm.map((oi, k) => `<button class="choice ${S.pickF === oi ? 'on' : ''}" data-f="${oi}"><span class="tag">${TAGS[k]}</span>${esc(s.s[oi])}</button>`).join('')}
+      </div>
+      <div class="card">
+        <h3 style="margin-top:0">2. 누구의 이야기일까? 🔍</h3>
+        <div class="nums">${others.map(n => `<button class="num ${S.pickW === n ? 'on' : ''}" data-w="${n}">${n}</button>`).join('')}</div>
+      </div>
+      <div class="err" id="vErr"></div>
+      <button class="btn big" id="bVote">내기 📮</button>
+      ${myScore}
+    </div>`;
+    document.querySelectorAll('.choice').forEach(b => b.onclick = () => { S.pickF = +b.dataset.f; document.querySelectorAll('.choice').forEach(x => x.classList.toggle('on', +x.dataset.f === S.pickF)); });
+    document.querySelectorAll('.num').forEach(b => b.onclick = () => { S.pickW = b.dataset.w; document.querySelectorAll('.num').forEach(x => x.classList.toggle('on', x.dataset.w === S.pickW)); });
+    document.getElementById('bVote').onclick = async () => {
+      const e = document.getElementById('vErr');
+      if (S.pickF === null) return e.textContent = '가짜 문장을 골라 주세요.';
+      if (!S.pickW) return e.textContent = '누구의 이야기인지 번호를 골라 주세요.';
+      try {
+        await roomRef(S.room).child(`votes/${key}/${S.num}`).set({ f: S.pickF, w: S.pickW });
+        S.editing = false; studentPlay();
+      } catch (er) { e.textContent = '이미 정답이 공개됐어요!'; }
+    };
+    return;
+  }
+
+  // 공개 단계
+  const okF = myVote && myVote.f === s.f;
+  const okW = myVote && String(myVote.w) === String(author);
+  let body;
+  if (!myVote) body = `<div class="big-emoji">⏰</div><div class="result">이번에는 못 골랐어요</div><p>가짜는 <b style="color:var(--fake)">${TAGS[perm.indexOf(s.f)]}</b> 이었어요.</p>`;
+  else if (meta.step === 'fake') body = `<div class="big-emoji">${okF ? '🎯' : '😵'}</div><div class="result" style="color:${okF ? 'var(--true)' : 'var(--fake)'}">${okF ? '가짜를 찾았어요! +1' : '속았어요!'}</div><p>가짜는 <b style="color:var(--fake)">${TAGS[perm.indexOf(s.f)]} ${esc(s.s[s.f])}</b></p><p class="muted">주인공은 누구일까? 두근두근…</p>`;
+  else body = `<div class="big-emoji">${okW ? '🕵️' : '🙈'}</div><div class="result">주인공은 <span style="color:var(--pri)">${esc(author)}번</span>!</div><p style="font-size:20px">가짜 ${okF ? '✅ +1' : '❌'} · 주인공 ${okW ? '✅ +2' : '❌'}</p>`;
+  $app.innerHTML = `<div class="wrap">${head}<div class="card center pop">${body}</div>${myScore}</div>`;
+}
+
+function studentEnd() {
+  const { sc, fooled } = computeScores(S.data);
+  const nums = new Set([...Object.keys(sc), ...(S.data.meta.order || [])]);
+  const ranked = sortNums([...nums]).sort((a, b) => (sc[b] || 0) - (sc[a] || 0));
+  const rank = ranked.findIndex(n => (sc[n] || 0) === (sc[S.num] || 0)) + 1;
+  $app.innerHTML = `<div class="wrap">${studentHeader()}<div class="card center pop">
+    <div class="big-emoji">🎉</div><h2>진진가 끝!</h2>
+    <div class="result">내 점수 <span style="color:var(--pri)">${sc[S.num] || 0}점</span></div>
+    ${sc[S.num] ? `<p style="font-size:20px">${rank}등이에요!</p>` : ''}
+    ${fooled[S.num] ? `<p>내 가짜에 <b style="color:var(--fake)">${fooled[S.num]}명</b>이 속았어요 😎</p>` : ''}
+    <p class="muted">오늘 새로 알게 된 친구 이야기를 떠올려 봐요 💛</p>
+    <button class="btn ghost" onclick="leaveRoom()">처음으로</button>
+  </div></div>`;
+}
+
+/* ═════════════ 교사 화면 (#teacher) ═════════════ */
+const T = { room: null, data: null, off: null };
+
+function teacherStart() {
+  const last = load('jjg_teacher');
+  $app.innerHTML = `
+  <div class="wrap">
+    <div class="logo"><b>진</b><b>진</b><i>가</i> 🕵️ <span style="font-size:22px;color:var(--muted)">선생님 화면</span></div>
+    <p class="sub">진짜 2개 · 가짜 1개 · 그리고 누구의 이야기일까?</p>
+    <div class="card center">
+      <p style="font-size:18px">방을 만들면 4자리 방 번호가 나와요. 학생들은 크롬북에서 <b>방 번호 + 자기 번호</b>로 들어와요.</p>
+      <button class="btn big" id="bNew">새 방 만들기 ✨</button>
+      ${last ? `<div style="height:12px"></div><button class="btn ghost" id="bLast">하던 방(${esc(last)}) 이어서 하기</button>` : ''}
+      <div class="err" id="tErr"></div>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0">진행 순서</h3>
+      <ol style="font-size:17px;line-height:1.9;margin:0">
+        <li>학생들이 자기에 대한 문장 3개(진짜 2, 가짜 1)를 써서 냅니다.</li>
+        <li>[게임 시작]을 누르면 친구 순서가 무작위로 정해지고, 한 명씩 문장 3개가 이 화면에 나옵니다.</li>
+        <li>학생들은 크롬북으로 <b>가짜 문장</b>과 <b>주인공 번호</b>를 골라 냅니다. 주인공 학생 화면에는 “표정 관리!”가 떠요.</li>
+        <li>[가짜 공개] → [주인공 공개] → 주인공이 진짜 이야기를 조금 더 들려주기 → [다음 친구]</li>
+      </ol>
+      <p class="muted" style="margin-bottom:0">점수: 가짜 맞히기 +1 · 주인공 맞히기 +2 · 주인공은 가짜에 속은 친구 1명당 +1</p>
+    </div>
+  </div>`;
+  document.getElementById('bNew').onclick = createRoom;
+  const bl = document.getElementById('bLast');
+  if (bl) bl.onclick = async () => {
+    const s = await roomRef(last).child('meta').get();
+    if (!s.exists()) { store('jjg_teacher', null); document.getElementById('tErr').textContent = '그 방은 이제 없어요. 새 방을 만들어 주세요.'; return; }
+    T.room = last; teacherListen();
+  };
+}
+
+async function createRoom() {
+  const e = document.getElementById('tErr');
+  if (!db) return e.textContent = '파이어베이스에 연결하지 못했어요.';
+  e.textContent = '방 만드는 중…';
+  for (let t = 0; t < 30; t++) {
+    const code = String(1000 + Math.floor(Math.random() * 9000));
+    const now = Date.now();
+    try {
+      // 이미 쓰는 번호면 건너뛰고 다른 번호를 뽑음 (12시간 지난 방은 다시 사용)
+      const res = await roomRef(code).transaction(cur => {
+        if (cur && cur.meta && (now - (cur.meta.created || 0)) < STALE_MS) return; // 사용 중 → 중단
+        return { meta: { phase: 'write', created: now, idx: 0, step: 'vote' } };
+      }, null, false);
+      if (res.committed) { T.room = code; store('jjg_teacher', code); teacherListen(); return; }
+    } catch (er) { console.log(er); }
+  }
+  e.textContent = '방을 만들지 못했어요. 파이어베이스 규칙(jinjinga)을 넣었는지 확인해 주세요.';
+}
+
+function teacherListen() {
+  if (T.off) T.off();
+  const ref = roomRef(T.room);
+  const cb = ref.on('value', snap => { T.data = snap.val(); teacherRender(); });
+  T.off = () => ref.off('value', cb);
+}
+const studentURL = () => location.href.split('#')[0];
+const setMeta = obj => roomRef(T.room).child('meta').update(obj);
+
+function teacherRender() {
+  const d = T.data;
+  if (!d || !d.meta) { store('jjg_teacher', null); return teacherStart(); }
+  if (d.meta.phase === 'write') return teacherWrite();
+  if (d.meta.phase === 'play') return teacherPlay();
+  if (d.meta.phase === 'end') return teacherEnd();
+}
+
+function teacherWrite() {
+  const subs = T.data.subs || {};
+  const done = sortNums(Object.keys(subs));
+  $app.innerHTML = `
+  <div class="wrap wide">
+    <div class="card center">
+      <div class="logo" style="font-size:34px"><b>진</b><b>진</b><i>가</i> 🕵️ 문장 쓰는 시간</div>
+      <p style="font-size:22px;margin:6px 0">방 번호</p>
+      <div class="roomcode">${esc(T.room)}</div>
+      <p class="muted" style="font-size:18px">학생 주소: <b>${esc(studentURL())}</b></p>
+    </div>
+    <div class="card">
+      <div class="bar"><h2 style="margin:0">낸 친구 <span style="color:var(--true)">${done.length}명</span></h2>
+        <button class="btn green" id="bStart" ${done.length < 3 ? 'disabled' : ''}>게임 시작 ▶</button></div>
+      <div class="sgrid">${done.length ? done.map(n => `<div class="ok">${esc(n)}</div>`).join('') : '<p class="muted">아직 아무도 내지 않았어요. 문장 쓸 시간을 넉넉히 주세요 (5~7분).</p>'}</div>
+      <p class="muted" style="margin-bottom:0">※ 3명 이상 내면 시작할 수 있어요. 시작하면 더 이상 내거나 고칠 수 없어요.</p>
+    </div>
+    <div class="foot"><button class="btn ghost" id="bHome">처음 화면</button></div>
+  </div>`;
+  document.getElementById('bStart').onclick = () => {
+    if (!confirmBox(`${done.length}명의 문장으로 게임을 시작할까요?`)) return;
+    setMeta({ phase: 'play', order: shuffle(done), idx: 0, step: 'vote', perm: shuffle([0, 1, 2]) });
+  };
+  document.getElementById('bHome').onclick = teacherHome;
+}
+function confirmBox(m) { return window.confirm(m); }
+function teacherHome() { if (T.off) T.off(); T.off = null; teacherStart(); }
+
+function teacherPlay() {
+  const d = T.data, meta = d.meta, subs = d.subs || {};
+  const author = meta.order[meta.idx], s = subs[author];
+  const perm = meta.perm || [0, 1, 2];
+  const vs = (d.votes || {})[meta.idx] || {};
+  const voters = Object.entries(vs).filter(([n]) => n !== author);
+  const total = voters.length;
+  const cnt = [0, 0, 0]; voters.forEach(([, v]) => { if (cnt[v.f] !== undefined) cnt[v.f]++; });
+  const whoRight = voters.filter(([, v]) => String(v.w) === String(author)).length;
+  const fakeRight = voters.filter(([, v]) => v.f === s.f).length;
+  const shown = meta.step !== 'vote';
+  const last = meta.idx >= meta.order.length - 1;
+
+  $app.innerHTML = `
+  <div class="wrap wide">
+    <div class="bar">
+      <span class="round">🕵️ ${meta.idx + 1}번째 친구 <span class="muted" style="font-size:22px">/ ${meta.order.length}명</span></span>
+      <span class="pill" style="font-size:18px">방 ${esc(T.room)}</span>
+      <span class="round" style="font-size:24px">📮 낸 친구 <b style="color:var(--pri)">${total}</b>명</span>
+    </div>
+    ${perm.map((oi, k) => {
+      const cls = shown ? (oi === s.f ? 'isfake' : 'istrue') : '';
+      const pct = total ? Math.round(cnt[oi] / total * 100) : 0;
+      return `<div class="tv-stmt ${cls}">
+        <div class="tag">${TAGS[k]}</div>
+        <div class="txt">${esc(s.s[oi])}</div>
+        <div class="stamp">${oi === s.f ? '가짜!' : '진짜'}</div>
+        <div class="votes ${shown ? '' : 'hidden'}"><div class="vn">${cnt[oi]}명</div><div class="vbar"><i style="width:${pct}%"></i></div></div>
+      </div>`;
+    }).join('')}
+    ${meta.step === 'who' ? `
+      <div class="who pop">
+        <div class="n">${esc(author)}<small>번</small></div>
+        <div class="msg">🎉 이 문장의 주인공!<br>가짜를 찾은 친구 <b style="color:var(--true)">${fakeRight}명</b> · 주인공을 맞힌 친구 <b style="color:var(--sky)">${whoRight}명</b><br><span class="jua" style="color:var(--pri)">진짜 이야기를 조금 더 들려줄래요? 🎤</span></div>
+      </div>` : ''}
+    <div class="foot">
+      <button class="btn ghost" id="bHome">처음 화면</button>
+      <div class="row">
+        ${meta.idx > 0 && meta.step === 'vote' ? `<button class="btn ghost" id="bPrev">◀ 이전 친구</button>` : ''}
+        ${meta.step === 'vote' ? `<button class="btn red" id="bFake">가짜 공개! 🤥</button>` : ''}
+        ${meta.step === 'fake' ? `<button class="btn sun" id="bWho">주인공 공개! 🔍</button>` : ''}
+        ${meta.step === 'who' ? (last ? `<button class="btn green" id="bEnd">결과 보기 🏆</button>` : `<button class="btn" id="bNext">다음 친구 ▶</button>`) : ''}
+      </div>
+    </div>
+  </div>`;
+  document.getElementById('bHome').onclick = teacherHome;
+  const on = (id, f) => { const b = document.getElementById(id); if (b) b.onclick = f; };
+  on('bFake', () => setMeta({ step: 'fake' }));
+  on('bWho', () => setMeta({ step: 'who' }));
+  on('bNext', () => setMeta({ idx: meta.idx + 1, step: 'vote', perm: shuffle([0, 1, 2]) }));
+  on('bPrev', () => setMeta({ idx: meta.idx - 1, step: 'who' }));
+  on('bEnd', () => setMeta({ phase: 'end' }));
+}
+
+function teacherEnd() {
+  const { sc, fooled, detect } = computeScores(T.data);
+  const all = sortNums([...new Set([...Object.keys(sc), ...(T.data.meta.order || [])])]);
+  const ranked = all.slice().sort((a, b) => (sc[b] || 0) - (sc[a] || 0));
+  const top = (obj) => { const m = Math.max(0, ...Object.values(obj)); return m ? { v: m, who: sortNums(Object.keys(obj).filter(k => obj[k] === m)) } : null; };
+  const actor = top(fooled), eye = top(detect);
+  $app.innerHTML = `
+  <div class="wrap wide">
+    <div class="logo">🏆 진진가 결과</div>
+    <div class="award">
+      ${actor ? `<div class="a pop"><div class="t">🎭 최고의 연기상 (가장 많이 속임)</div><div class="v">${actor.who.join(', ')}번</div><div class="muted">${actor.v}명을 속였어요</div></div>` : ''}
+      ${eye ? `<div class="a pop"><div class="t">🔍 명탐정상 (주인공 가장 많이 맞힘)</div><div class="v">${eye.who.join(', ')}번</div><div class="muted">${eye.v}번 맞혔어요</div></div>` : ''}
+    </div>
+    <div class="card">
+      <h2 style="margin-top:0">점수 순위</h2>
+      <div class="rank">${ranked.map(n => { const i = [...new Set(ranked.map(x => sc[x] || 0))].indexOf(sc[n] || 0); return `<div class="r"><span>${i < 3 ? ['🥇', '🥈', '🥉'][i] : ''} ${esc(n)}번</span><span style="color:var(--pri)">${sc[n] || 0}점</span></div>`; }).join('')}</div>
+    </div>
+    <div class="foot">
+      <button class="btn ghost" id="bBack">◀ 마지막 친구로</button>
+      <button class="btn" id="bHome">처음 화면 (새 방)</button>
+    </div>
+  </div>`;
+  document.getElementById('bBack').onclick = () => setMeta({ phase: 'play', step: 'who' });
+  document.getElementById('bHome').onclick = () => { store('jjg_teacher', null); teacherHome(); };
+}
+
+/* ── 시작 ── */
+window.addEventListener('hashchange', () => location.reload());
+if (IS_TEACHER) teacherStart();
+else {
+  const saved = load('jjg_student');
+  if (saved && saved.room && saved.num && db) {
+    roomRef(saved.room).child('meta').get().then(s => {
+      if (s.exists()) { S.room = saved.room; S.num = saved.num; studentListen(); } else studentStart();
+    }).catch(() => studentStart());
+  } else studentStart();
+}
+</script>
+</body>
+</html>

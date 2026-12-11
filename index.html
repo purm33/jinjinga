@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>친해지기 활동 코너</title>
+<link href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#fff8ec;--ink:#2b2340;--muted:#7a7290;--line:#eadfcb;--pri:#6c5ce7}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:'Noto Sans KR',sans-serif;min-height:100vh;
+  background-image:radial-gradient(circle at 8% 12%,#ffe9b8 0 130px,transparent 131px),radial-gradient(circle at 94% 88%,#e3dcff 0 170px,transparent 171px)}
+.wrap{max-width:960px;margin:0 auto;padding:36px 18px 60px}
+h1{font-family:'Jua';font-weight:400;font-size:48px;text-align:center;margin:0}
+.sub{text-align:center;color:var(--muted);font-size:18px;margin:6px 0 30px}
+.badge{display:block;width:max-content;margin:0 auto 14px;padding:4px 14px;border-radius:999px;background:#f1ecff;color:var(--pri);font-weight:700}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:18px}
+.act{display:block;text-decoration:none;color:inherit;background:#fff;border:3px solid var(--line);border-radius:24px;padding:22px;box-shadow:0 6px 0 var(--line);transition:transform .12s}
+a.act:hover{transform:translateY(-4px)}
+.act .e{font-size:52px}
+.act h2{font-family:'Jua';font-weight:400;font-size:28px;margin:8px 0 6px}
+.act p{margin:0;color:var(--muted);line-height:1.6}
+.act.soon{opacity:.5;cursor:default}
+.act .tag{display:inline-block;margin-top:12px;padding:3px 12px;border-radius:999px;font-size:14px;font-weight:700;background:#e5f8ee;color:#1f8a5c}
+.act.soon .tag{background:#eee;color:#888}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <span class="badge" id="mode">학생</span>
+  <h1>🤝 친해지기 활동 코너</h1>
+  <p class="sub">새 친구들과 서로 알아 가는 시간이에요!</p>
+  <div class="grid" id="grid"></div>
+</div>
+<script>
+const T = location.hash.replace('#','').toLowerCase() === 'teacher';
+if (T) document.getElementById('mode').textContent = '선생님';
+const ACTS = [
+  { e:'🕵️', name:'진진가', desc:'진짜 2개, 가짜 1개! 가짜도 찾고 누구 이야기인지도 맞혀요.', url:'jinjinga.html', open:true },
+  { e:'🎯', name:'우리 반 빙고 사냥', desc:'조건에 맞는 친구를 찾아 빙고 칸을 채워요.', open:false },
+  { e:'⚖️', name:'밸런스 게임', desc:'짜장 vs 짬뽕! 우리 반 취향 지도를 그려요.', open:false },
+  { e:'😀', name:'이모지 자기소개', desc:'이모지 3개로 나를 소개하고 친구가 추리해요.', open:false },
+];
+document.getElementById('grid').innerHTML = ACTS.map(a => a.open
+  ? `<a class="act" href="${a.url}${T ? '#teacher' : ''}"><div class="e">${a.e}</div><h2>${a.name}</h2><p>${a.desc}</p><span class="tag">열려 있어요</span></a>`
+  : `<div class="act soon"><div class="e">${a.e}</div><h2>${a.name}</h2><p>${a.desc}</p><span class="tag">준비 중</span></div>`).join('');
+window.addEventListener('hashchange', () => location.reload());
+</script>
+</body>
+</html>

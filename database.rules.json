@@ -1,0 +1,28 @@
+{
+  "rules": {
+    "jinjinga": {
+      ".read": true,
+      "$room": {
+        ".validate": "$room.matches(/^[0-9]{4}$/)",
+        ".write": "!data.exists() || data.child('meta/created').val() < now - 43200000",
+        "meta": {
+          ".write": true
+        },
+        "subs": {
+          "$num": {
+            ".write": "root.child('jinjinga/'+$room+'/meta/phase').val() === 'write'",
+            ".validate": "$num.matches(/^[0-9]{1,3}$/) && newData.hasChildren(['s','f']) && newData.child('f').isNumber()"
+          }
+        },
+        "votes": {
+          "$i": {
+            "$num": {
+              ".write": "root.child('jinjinga/'+$room+'/meta/phase').val() === 'play' && root.child('jinjinga/'+$room+'/meta/step').val() === 'vote'",
+              ".validate": "$num.matches(/^[0-9]{1,3}$/) && newData.hasChildren(['f','w'])"
+            }
+          }
+        }
+      }
+    }
+  }
+}
