@@ -450,7 +450,7 @@ function teacherWrite() {
     <div class="card">
       <div class="bar"><h2 style="margin:0">낸 친구 <span style="color:var(--true)">${done.length}명</span></h2>
         <button class="btn green" id="bStart" ${done.length < 3 ? 'disabled' : ''}>게임 시작 ▶</button></div>
-      <div class="sgrid">${done.length ? done.map(n => `<div class="ok">${esc(n)}</div>`).join('') : '<p class="muted">아직 아무도 내지 않았어요. 문장 쓸 시간을 넉넉히 주세요 (5~7분).</p>'}</div>
+      <div class="sgrid">${done.length ? done.map(n => `<div class="ok">${esc(n)}</div>`).join('') : '<p class="muted" style="grid-column:1/-1;margin:0">아직 아무도 내지 않았어요. 문장 쓸 시간을 넉넉히 주세요 (5~7분).</p>'}</div>
       <p class="muted" style="margin-bottom:0">※ 3명 이상 내면 시작할 수 있어요. 시작하면 더 이상 내거나 고칠 수 없어요.</p>
     </div>
     <div class="foot"><button class="btn ghost" id="bHome">처음 화면</button></div>

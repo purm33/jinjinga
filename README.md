@@ -14,4 +14,4 @@
 
 ## 파이어베이스
 - 지금은 사회 프로젝트(`vibe-ba579`)의 `jinjinga/` 칸을 임시로 써요. 1월에 '기타 게임' 프로젝트로 옮길 때는 `jinjinga.html`의 `FIREBASE_CONFIG`만 바꾸고, 새 프로젝트 규칙에 `database.rules.json`의 `jinjinga` 부분을 넣으면 돼요 (방 데이터는 옮길 필요 없어요).
-- `database.rules.json`은 진진가 부분만 들어 있어요. 사회 프로젝트에 이미 있는 규칙 안에 `"jinjinga": {...}` 덩어리를 더해서 붙여 넣어요.
+- 사회 프로젝트 규칙에는 다른 게임(`bombRooms` 등)과 같은 방식으로 `"jinjinga":{".read":true,".write":true}`를 더해 두었어요 (2026-12-12). 새 프로젝트로 옮길 때도 이 한 줄을 넣으면 돼요 (`database.rules.json`).
