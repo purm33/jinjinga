@@ -47,8 +47,15 @@ textarea{resize:none;min-height:64px}
 .stmt{display:flex;gap:10px;align-items:stretch;margin-bottom:12px}
 .stmt .no{font-family:'Jua';font-size:26px;width:44px;display:flex;align-items:center;justify-content:center;background:#f1ecff;border-radius:12px;color:var(--pri)}
 .stmt textarea{flex:1}
-.fakepick{width:92px;border:3px solid var(--line);border-radius:14px;background:#fff;font-family:'Jua';font-size:17px;cursor:pointer;color:var(--muted)}
-.fakepick.on{background:var(--fake);border-color:var(--fake);color:#fff}
+.tfpick{display:flex;flex-direction:column;gap:6px;width:92px}
+.tfbtn{flex:1;min-height:40px;border:3px solid var(--line);border-radius:12px;background:#fff;font-family:'Jua';font-size:17px;cursor:pointer;color:var(--muted);transition:transform .1s}
+.tfbtn:active{transform:scale(.95)}
+.tfbtn.t:hover{border-color:var(--true);color:var(--true)}
+.tfbtn.f:hover{border-color:var(--fake);color:var(--fake)}
+.tfbtn.t.on{background:var(--true);border-color:var(--true);color:#fff;box-shadow:0 4px 0 #1f8a5c}
+.tfbtn.f.on{background:var(--fake);border-color:var(--fake);color:#fff;box-shadow:0 4px 0 #c93a3f}
+.stmt.st-t textarea{border-color:var(--true);background:#effbf5}
+.stmt.st-f textarea{border-color:var(--fake);background:#fff0f0}
 .cnt{font-size:13px;color:var(--muted);text-align:right;margin:-8px 0 8px}
 .tip{background:#fff4d6;border-radius:14px;padding:12px 16px;font-size:15px;line-height:1.7}
 
@@ -224,14 +231,14 @@ function studentWrite() {
   // 입력 중이면 화면을 다시 그리지 않음 (다른 친구 제출 때문에 글이 지워지지 않게)
   if (document.getElementById('wForm') && !S.justSent) return updateWriteStatus(mine);
   S.justSent = false;
-  if (!S.draft) S.draft = mine ? { s: mine.s.slice(), f: mine.f } : { s: ['', '', ''], f: null };
+  if (!S.draft) S.draft = mine ? { s: mine.s.slice(), tf: [0, 1, 2].map(i => i === mine.f ? 'f' : 't') } : { s: ['', '', ''], tf: [null, null, null] };
   $app.innerHTML = `
   <div class="wrap">
     ${studentHeader()}
     <div class="card" id="wForm">
       <h2 style="margin-top:0">나에 대한 문장 3개를 써요 ✍️</h2>
       <div class="tip">
-        • <b>2개는 진짜</b>, <b>1개는 가짜</b>로 써요. 가짜 문장 옆의 <b style="color:var(--fake)">가짜!</b> 단추를 눌러요.<br>
+        • <b>2개는 진짜</b>, <b>1개는 가짜</b>로 써요. 문장마다 옆의 <b style="color:var(--true)">진짜</b> / <b style="color:var(--fake)">가짜</b> 단추를 골라요.<br>
         • 이름은 쓰지 않아요. 친구들이 <b>누구 이야기인지</b>도 맞혀야 하니까요 🤫<br>
         • 너무 쉬운 문장보다 <b>진짜 같은 가짜</b>, <b>가짜 같은 진짜</b>가 재밌어요.<br>
         • 친구가 속상할 내용, 집 주소·전화번호 같은 정보는 쓰지 않아요.<br>
@@ -239,14 +246,17 @@ function studentWrite() {
       </div>
       <div style="height:14px"></div>
       ${[0, 1, 2].map(i => `
-        <div class="stmt">
+        <div class="stmt ${S.draft.tf[i] ? 'st-' + S.draft.tf[i] : ''}" id="st${i}">
           <div class="no">${i + 1}</div>
           <textarea id="t${i}" maxlength="${MAXLEN}" placeholder="나는 …">${esc(S.draft.s[i])}</textarea>
-          <button class="fakepick ${S.draft.f === i ? 'on' : ''}" data-i="${i}">${S.draft.f === i ? '가짜! 🤥' : '가짜?'}</button>
+          <div class="tfpick">
+            <button class="tfbtn t ${S.draft.tf[i] === 't' ? 'on' : ''}" data-i="${i}" data-v="t">진짜</button>
+            <button class="tfbtn f ${S.draft.tf[i] === 'f' ? 'on' : ''}" data-i="${i}" data-v="f">가짜</button>
+          </div>
         </div>
         <div class="cnt" id="c${i}">${S.draft.s[i].length}/${MAXLEN}</div>`).join('')}
       <div class="err" id="wErr"></div>
-      <button class="btn big green" id="bSend">${mine ? '고쳐서 다시 내기' : '다 썼어요! 내기 📮'}</button>
+      <button class="btn big green" id="bSend">${mine ? '고쳐서 다시 제출하기' : '제출하기 📮'}</button>
       <p class="center muted" id="wStat"></p>
     </div>
   </div>`;
@@ -254,18 +264,25 @@ function studentWrite() {
     const t = document.getElementById('t' + i);
     t.oninput = () => { S.draft.s[i] = t.value.replace(/\n/g, ' '); document.getElementById('c' + i).textContent = `${t.value.length}/${MAXLEN}`; };
   });
-  document.querySelectorAll('.fakepick').forEach(b => b.onclick = () => {
-    S.draft.f = +b.dataset.i;
-    document.querySelectorAll('.fakepick').forEach(x => { const on = +x.dataset.i === S.draft.f; x.classList.toggle('on', on); x.textContent = on ? '가짜! 🤥' : '가짜?'; });
+  document.querySelectorAll('.tfbtn').forEach(b => b.onclick = () => {
+    const i = +b.dataset.i;
+    S.draft.tf[i] = b.dataset.v;
+    document.querySelectorAll(`.tfbtn[data-i="${i}"]`).forEach(x => x.classList.toggle('on', x.dataset.v === S.draft.tf[i]));
+    const row = document.getElementById('st' + i);
+    row.classList.toggle('st-t', S.draft.tf[i] === 't'); row.classList.toggle('st-f', S.draft.tf[i] === 'f');
+    document.getElementById('wErr').textContent = '';
   });
   document.getElementById('bSend').onclick = async () => {
     const e = document.getElementById('wErr');
     const s = S.draft.s.map(x => x.trim());
     if (s.some(x => x.length < 4)) return e.textContent = '세 문장을 모두 조금 더 자세히 써 주세요.';
-    if (S.draft.f === null) return e.textContent = '어느 문장이 가짜인지 [가짜?] 단추를 눌러 주세요.';
+    if (S.draft.tf.some(x => !x)) return e.textContent = '세 문장 모두 [진짜] 또는 [가짜]를 골라 주세요.';
+    const nf = S.draft.tf.filter(x => x === 'f').length;
+    if (nf !== 1) return e.textContent = `가짜는 1개, 진짜는 2개여야 해요. (지금 가짜 ${nf}개)`;
+    const f = S.draft.tf.indexOf('f');
     e.textContent = '';
     try {
-      await roomRef(S.room).child('subs/' + S.num).set({ s, f: S.draft.f, ts: firebase.database.ServerValue.TIMESTAMP });
+      await roomRef(S.room).child('subs/' + S.num).set({ s, f, ts: firebase.database.ServerValue.TIMESTAMP });
       toast('제출 완료! 🎉'); S.justSent = true; studentWrite();
     } catch (er) { e.textContent = '보내지 못했어요. 선생님이 게임을 이미 시작했을 수 있어요.'; }
   };
