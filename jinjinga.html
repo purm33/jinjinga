@@ -256,6 +256,7 @@ function studentWrite() {
         </div>
         <div class="cnt" id="c${i}">${S.draft.s[i].length}/${MAXLEN}</div>`).join('')}
       <div class="err" id="wErr"></div>
+      <p class="center muted" id="tfHint" style="margin:4px 0 8px"></p>
       <button class="btn big green" id="bSend">${mine ? '고쳐서 다시 제출하기' : '제출하기 📮'}</button>
       <p class="center muted" id="wStat"></p>
     </div>
@@ -271,7 +272,15 @@ function studentWrite() {
     const row = document.getElementById('st' + i);
     row.classList.toggle('st-t', S.draft.tf[i] === 't'); row.classList.toggle('st-f', S.draft.tf[i] === 'f');
     document.getElementById('wErr').textContent = '';
+    updateSendBtn();
   });
+  function updateSendBtn() {
+    const nt = S.draft.tf.filter(x => x === 't').length, nf = S.draft.tf.filter(x => x === 'f').length;
+    const ok = nt === 2 && nf === 1;
+    document.getElementById('bSend').disabled = !ok;
+    document.getElementById('tfHint').innerHTML = ok ? '' : `진짜 <b style="color:var(--true)">2개</b>, 가짜 <b style="color:var(--fake)">1개</b>를 골라야 제출할 수 있어요. (지금 진짜 ${nt}개 · 가짜 ${nf}개)`;
+  }
+  updateSendBtn();
   document.getElementById('bSend').onclick = async () => {
     const e = document.getElementById('wErr');
     const s = S.draft.s.map(x => x.trim());
