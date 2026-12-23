@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>우리 반 빙고 사냥</title>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<link rel="stylesheet" href="common.css">
+<link href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@400;700;900&display=swap" rel="stylesheet">
+<style>
+.board{display:grid;gap:6px;margin:6px 0 10px;width:100%}
+.cell{position:relative;min-width:0;overflow:hidden;aspect-ratio:1/1;border:3px solid var(--line);border-radius:14px;background:#fff;cursor:pointer;padding:6px;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;font-size:13.5px;line-height:1.3;word-break:keep-all;font-family:'Noto Sans KR';color:var(--ink);transition:transform .1s}
+.cell:active{transform:scale(.96)}
+.cell.done{background:#effbf5;border-color:var(--true)}
+.cell.free{background:#fff4d6;border-color:var(--sun);cursor:default;font-family:'Jua';font-size:20px}
+.cell.sel{outline:4px solid var(--sky);outline-offset:1px}
+.cell.line{background:var(--true);color:#fff;border-color:var(--true)}
+.cell .who{font-family:'Jua';font-size:20px;margin-top:4px;background:#fff;color:var(--true);border-radius:999px;padding:0 10px;border:2px solid var(--true)}
+.sheet{position:sticky;max-width:100%;bottom:0;background:#fff;border:3px solid var(--sky);border-radius:22px 22px 0 0;padding:16px 18px;box-shadow:0 -6px 20px rgba(0,0,0,.08)}
+.sheet .cond{font-family:'Jua';font-size:24px;margin:0 0 10px}
+.num.used{opacity:.3;cursor:not-allowed}
+.lines{font-family:'Jua';font-size:24px}
+.plist{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.pc{background:#fff;border:3px solid var(--line);border-radius:16px;padding:10px 14px}
+.pc .n{font-family:'Jua';font-size:26px}
+.pc .l{font-family:'Jua';font-size:20px;color:var(--true)}
+.pc .pb{height:10px;background:#eee;border-radius:6px;overflow:hidden;margin-top:6px}
+.pc .pb i{display:block;height:100%;background:var(--true)}
+.pc.win{border-color:#f5c542;background:#fff8dc}
+.winners{display:flex;gap:12px;flex-wrap:wrap;align-items:center;font-family:'Jua';font-size:30px}
+.winners .w{background:#fff8dc;border:3px solid #f5c542;border-radius:16px;padding:6px 16px}
+.facts{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px}
+.facts .f{background:#fff;border:3px solid var(--line);border-radius:14px;padding:10px 14px}
+.facts .f b{font-family:'Jua';font-size:19px;color:var(--true)}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div class="toast" id="toast"></div>
+<script src="common.js"></script>
+<script>
+const GAME = 'bingo';   // 파이어베이스 jinjinga/bingo/방번호
+const $app = $('app');
+const ref = c => gameRef(GAME, c);
+const DEFAULT_ITEMS = `형제나 자매가 있는 친구
+외동인 친구
+반려동물을 키우는 친구
+안경을 쓰는 친구
+생일이 여름(6~8월)인 친구
+생일이 겨울(12~2월)인 친구
+피아노를 칠 줄 아는 친구
+수영을 할 줄 아는 친구
+오늘 아침밥을 먹고 온 친구
+매운 떡볶이를 잘 먹는 친구
+오이를 싫어하는 친구
+제주도에 가 본 친구
+비행기를 타 본 친구
+줄넘기 2단 뛰기를 할 수 있는 친구
+그림 그리기를 좋아하는 친구
+축구를 좋아하는 친구
+책 읽기를 좋아하는 친구
+왼손잡이인 친구
+지난 방학에 여행을 다녀온 친구
+좋아하는 가수가 있는 친구
+요리를 해 본 친구
+자전거를 탈 줄 아는 친구
+이사를 해 본 친구
+민트초코를 좋아하는 친구
+춤추는 걸 좋아하는 친구
+레고를 좋아하는 친구
+무서운 이야기를 좋아하는 친구
+우리 학교에 형제자매가 다니는 친구
+악기를 하나 이상 다룰 줄 아는 친구
+강아지보다 고양이가 더 좋은 친구`;
+
+/* 줄 계산 */
+function lineSets(n) {
+  const L = [];
+  for (let r = 0; r < n; r++) L.push([...Array(n)].map((_, c) => r * n + c));
+  for (let c = 0; c < n; c++) L.push([...Array(n)].map((_, r) => r * n + c));
+  L.push([...Array(n)].map((_, i) => i * n + i));
+  L.push([...Array(n)].map((_, i) => i * n + (n - 1 - i)));
+  return L;
+}
+const freeIdx = n => n === 5 ? 12 : -1;
+function boardState(n, cells) {
+  cells = cells || {};
+  const filled = i => i === freeIdx(n) || cells[i] != null;
+  const L = lineSets(n).filter(l => l.every(filled));
+  const onLine = new Set(L.flat());
+  return { lines: L.length, onLine, count: Object.keys(cells).length };
+}
+const needItems = n => n * n - (n === 5 ? 1 : 0);
+const orderFor = (room, num, m) => seededShuffle([...Array(m.items.length).keys()], room + ':' + num + ':' + (m.started || '')).slice(0, needItems(m.size));
+
+/* ═════════ 학생 ═════════ */
+const S = { room: null, num: null, d: null, off: null, sel: null };
+let JOIN = null;
+function studentStart() {
+  JOIN = studentJoin({ game: GAME, emoji: '🎯', title: '우리 반 빙고 사냥', sub: '조건에 맞는 친구를 찾아 빙고판을 채워요!',
+    onJoin: (r, n) => { S.room = r; S.num = n; S.sel = null; studentListen(); } });
+}
+function studentListen() {
+  if (S.off) S.off();
+  ref(S.room).child('players/' + S.num).set(TS());
+  // 다른 친구 빙고판이 바뀔 때마다 다시 그리지 않도록, 필요한 칸만 따로 들어요
+  const r = ref(S.room); S.d = {}; const offs = [];
+  const sub = (path, key) => { const x = path ? r.child(path) : r; const cb = x.on('value', s => { if (key === 'my') { S.d.boards = { [S.num]: s.val() || {} }; } else S.d[key] = s.val(); if (S.d.meta !== undefined) sRender(); }); offs.push(() => x.off('value', cb)); };
+  sub('meta', 'meta'); sub('players', 'players'); sub('wins', 'wins'); sub('boards/' + S.num, 'my');
+  S.off = () => offs.forEach(f => f());
+}
+function leave() { if (S.off) S.off(); S.off = null; JOIN.leave(); }
+const sHead = () => `<div class="bar"><span class="pill">방 ${esc(S.room)}</span><span class="pill">${esc(S.num)}번</span></div>`;
+
+function myOrder() {
+  const m = S.d.meta, n = m.size, k = needItems(n);
+  const o = (((S.d.boards || {})[S.num] || {}).o);
+  if (Array.isArray(o) && o.length === k) return o;
+  const key = [S.room, S.num, m.started, k].join(':');
+  if (S.orderKey !== key) { // 한 번만 만들어 저장
+    S.orderKey = key;
+    S.order = orderFor(S.room, S.num, m);
+    ref(S.room).child(`boards/${S.num}/o`).set(S.order);
+  }
+  return S.order;
+}
+function sRender() {
+  const m = S.d.meta;
+  if (!m) { $app.innerHTML = `<div class="wrap"><div class="card center"><h2>방이 사라졌어요</h2><button class="btn" onclick="leave()">처음으로</button></div></div>`; return; }
+  if (m.phase === 'lobby') {
+    const n = Object.keys(S.d.players || {}).length;
+    $app.innerHTML = `<div class="wrap">${sHead()}<div class="card center"><div class="big-emoji">🎯</div><h2>곧 빙고판이 나와요!</h2>
+      <p style="font-size:18px">선생님이 시작하면 나만의 빙고판이 생겨요.<br>칸에 적힌 조건에 맞는 친구를 <b>직접 찾아가 물어보고</b> 그 친구 번호를 적어요.</p>
+      <p class="muted">지금 ${n}명이 들어왔어요.</p><button class="btn ghost sm" onclick="leave()">방 나가기</button></div></div>`;
+    return;
+  }
+  const n = m.size, order = myOrder(), my = (S.d.boards || {})[S.num] || {}, cells = my.c || {};
+  const st = boardState(n, cells), won = (S.d.wins || {})[S.num];
+  const used = new Set(Object.values(cells).map(String));
+  const players = sortNums(Object.keys(S.d.players || {}).filter(x => x !== S.num));
+  let k = 0;
+  const cellsHtml = [...Array(n * n)].map((_, i) => {
+    if (i === freeIdx(n)) return `<div class="cell free ${st.onLine.has(i) ? 'line' : ''}">⭐<br>FREE</div>`;
+    const item = m.items[order[k++]], f = cells[i];
+    return `<button class="cell ${f != null ? 'done' : ''} ${st.onLine.has(i) ? 'line' : ''} ${S.sel === i ? 'sel' : ''}" data-i="${i}">${esc(item)}${f != null ? `<span class="who">${esc(f)}번</span>` : ''}</button>`;
+  }).join('');
+  const winners = Object.entries(S.d.wins || {}).sort((a, b) => a[1] - b[1]).map(e => e[0]);
+  const myRank = winners.indexOf(S.num) + 1;
+  let sheet = '';
+  if (m.phase === 'play' && S.sel != null) {
+    let kk = 0, itemText = '';
+    for (let i = 0; i < n * n; i++) { if (i === freeIdx(n)) continue; if (i === S.sel) { itemText = m.items[order[kk]]; break; } kk++; }
+    const curF = cells[S.sel] != null ? String(cells[S.sel]) : null;
+    sheet = `<div class="sheet">
+      <p class="cond">“${esc(itemText)}”</p>
+      <p class="muted" style="margin:0 0 8px">이 조건에 맞는 친구를 찾았나요? 그 친구 번호를 눌러요.${m.once ? ' (한 친구는 한 칸에만 적을 수 있어요)' : ''}</p>
+      <div class="nums">${players.map(p => { const dis = m.once && used.has(p) && p !== curF; return `<button class="num ${curF === p ? 'on' : ''} ${dis ? 'used' : ''}" data-p="${p}" ${dis ? 'disabled' : ''}>${p}</button>`; }).join('')}</div>
+      <div class="row" style="margin-top:10px">
+        <input id="pIn" type="tel" inputmode="numeric" maxlength="3" placeholder="목록에 없으면 번호 직접 적기" style="flex:1;font-size:17px;padding:9px 12px">
+        <button class="btn sm" id="pOk">적기</button>
+        ${curF ? '<button class="btn sm red" id="pDel">지우기</button>' : ''}
+        <button class="btn sm ghost" id="pX">닫기</button>
+      </div><div class="err" id="pErr" style="min-height:0"></div></div>`;
+  }
+  $app.innerHTML = `<div class="wrap">${sHead()}
+    <div class="bar"><span class="lines">🎯 ${st.lines}줄 <span class="muted" style="font-size:17px">/ 목표 ${m.goal}줄</span></span>
+      <span class="muted">${st.count}/${needItems(n)}칸</span></div>
+    ${won ? `<div class="card center pop" style="border-color:#f5c542;background:#fff8dc;padding:14px"><span class="result" style="font-size:26px">🎉 빙고! ${myRank}등이에요!</span>${m.phase === 'play' ? '<br><span class="muted">계속 칸을 채워도 돼요.</span>' : ''}</div>` : ''}
+    ${m.phase === 'end' ? `<div class="card center"><h2 style="margin:0">빙고 사냥 끝!</h2><p class="muted" style="margin:6px 0 0">${st.lines}줄 완성 · ${st.count}칸 채움 — 새로 알게 된 친구 이야기를 떠올려 봐요 💛</p></div>` : ''}
+    <div class="board" style="grid-template-columns:repeat(${n},minmax(0,1fr))">${cellsHtml}</div>
+    ${sheet}
+  </div>`;
+  if (m.phase !== 'play') return;
+  document.querySelectorAll('.cell[data-i]').forEach(b => b.onclick = () => { S.sel = +b.dataset.i; sRender(); });
+  const put = async v => {
+    const e = $('pErr');
+    v = String(parseInt(v, 10) || '');
+    if (!v || v === '0') return e.textContent = '번호를 확인해 주세요.';
+    if (v === S.num) return e.textContent = '나 말고 친구 번호를 적어요!';
+    if (m.once && used.has(v) && String(cells[S.sel]) !== v) return e.textContent = `${v}번은 이미 다른 칸에 적었어요. 다른 친구를 찾아봐요!`;
+    const i = S.sel; S.sel = null;
+    await ref(S.room).child(`boards/${S.num}/c/${i}`).set(v);
+    checkWin();
+  };
+  document.querySelectorAll('.sheet .num[data-p]').forEach(b => b.onclick = () => put(b.dataset.p));
+  if ($('pOk')) $('pOk').onclick = () => put($('pIn').value);
+  if ($('pDel')) $('pDel').onclick = async () => { const i = S.sel; S.sel = null; await ref(S.room).child(`boards/${S.num}/c/${i}`).remove(); };
+  if ($('pX')) $('pX').onclick = () => { S.sel = null; sRender(); };
+}
+function checkWin() {
+  const m = S.d.meta, cells = (((S.d.boards || {})[S.num] || {}).c) || {};
+  if ((S.d.wins || {})[S.num]) return;
+  if (boardState(m.size, cells).lines >= m.goal) { ref(S.room).child('wins/' + S.num).set(TS()); toast('🎉 빙고!'); }
+}
+
+/* ═════════ 교사 ═════════ */
+const T = { room: null, d: null, off: null };
+let SHELL = null;
+function teacherStart() {
+  $app.innerHTML = `<div class="wrap wide"><div class="thead" id="thead"></div><div id="tmain"></div></div>`;
+  SHELL = teacherShell({ game: GAME, emoji: '🎯', title: '우리 반 빙고 사냥', sub: '조건에 맞는 친구를 찾아 빙고판 채우기',
+    meta: () => ({ phase: 'lobby' }),
+    busy: () => !!(T.d && T.d.meta && T.d.meta.phase === 'play'),
+    onRoom: c => { T.room = c; tListen(); } });
+}
+function tListen() {
+  if (T.off) T.off();
+  const r = ref(T.room);
+  const cb = r.on('value', s => { T.d = s.val() || {}; tRender(); });
+  T.off = () => r.off('value', cb);
+}
+const setMeta = o => ref(T.room).child('meta').update(o);
+function tRender() {
+  const m = T.d.meta;
+  if (!m) { $('tmain').innerHTML = '<div class="card center">방을 불러오는 중…</div>'; return; }
+  if (m.phase === 'lobby') return tLobby();
+  return tPlay();
+}
+function tLobby() {
+  const players = sortNums(Object.keys(T.d.players || {}));
+  if (document.getElementById('lob')) { // 편집 중엔 들어온 친구만 새로 그림
+    $('pGrid').innerHTML = pGrid(players); $('pCnt').textContent = players.length + '명'; return;
+  }
+  const saved = load('bingo_cfg') || {};
+  $('tmain').innerHTML = `<div id="lob">
+    <div class="card">
+      <div class="bar"><h2 style="margin:0">들어온 친구 <span style="color:var(--true)" id="pCnt">${players.length}명</span></h2>
+        <button class="btn green" id="bStart">빙고 시작 ▶</button></div>
+      <div class="sgrid" id="pGrid">${pGrid(players)}</div>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0">빙고 설정</h3>
+      <div class="row">
+        <label>판 크기 <select id="cSize" style="width:auto;font-size:18px;padding:6px 10px"><option value="4">4×4 (16칸)</option><option value="5">5×5 (24칸 + 가운데 FREE)</option></select></label>
+        <label>목표 <select id="cGoal" style="width:auto;font-size:18px;padding:6px 10px"><option>1</option><option>2</option><option>3</option></select> 줄</label>
+        <label style="font-size:17px"><input type="checkbox" id="cOnce" style="width:auto"> 한 친구는 한 칸에만 (더 많은 친구를 만나요)</label>
+      </div>
+      <label class="f">빙고 칸 조건 (한 줄에 하나 · 판보다 많으면 학생마다 다르게 골라져요)</label>
+      <textarea class="qedit" id="cItems"></textarea>
+      <p class="muted" style="margin:6px 0 0" id="cInfo"></p>
+      <button class="btn sm ghost" id="cReset" style="margin-top:8px">기본 조건으로 되돌리기</button>
+    </div></div>`;
+  $('cSize').value = saved.size || '4'; $('cGoal').value = saved.goal || '2'; $('cOnce').checked = saved.once !== false;
+  $('cItems').value = saved.items || DEFAULT_ITEMS;
+  const items = () => $('cItems').value.split('\n').map(x => x.trim()).filter(Boolean);
+  const info = () => { const n = +$('cSize').value, k = needItems(n), c = items().length; $('cInfo').innerHTML = c >= k ? `조건 ${c}개 — 학생마다 ${k}개를 골라 섞어요.` : `<b style="color:var(--fake)">조건이 ${k - c}개 더 필요해요 (지금 ${c}개 / ${k}개 필요)</b>`; };
+  const save = () => { store('bingo_cfg', { size: $('cSize').value, goal: $('cGoal').value, once: $('cOnce').checked, items: $('cItems').value }); info(); };
+  ['cSize', 'cGoal', 'cOnce', 'cItems'].forEach(id => $(id).oninput = $(id).onchange = save);
+  $('cReset').onclick = () => { $('cItems').value = DEFAULT_ITEMS; save(); };
+  info();
+  $('bStart').onclick = () => {
+    const n = +$('cSize').value, list = items();
+    if (list.length < needItems(n)) return toast('빙고 칸 조건이 모자라요.');
+    if (Object.keys(T.d.players || {}).length < 2) return toast('친구가 2명 이상 들어와야 해요.');
+    setMeta({ phase: 'play', size: n, goal: +$('cGoal').value, once: $('cOnce').checked, items: list.slice(0, 60), started: Date.now() });
+  };
+}
+const pGrid = ps => ps.length ? ps.map(n => `<div class="ok">${esc(n)}</div>`).join('') : '<p class="note">학생들이 QR 코드나 학생 주소로 들어오면 여기에 번호가 떠요.</p>';
+
+function tPlay() {
+  const m = T.d.meta, n = m.size, boards = T.d.boards || {};
+  const players = sortNums([...new Set([...Object.keys(T.d.players || {}), ...Object.keys(boards)])]);
+  const winners = Object.entries(T.d.wins || {}).sort((a, b) => a[1] - b[1]).map(e => e[0]);
+  const st = Object.fromEntries(players.map(p => [p, boardState(n, (boards[p] || {}).c)]));
+  const sorted = players.slice().sort((a, b) => {
+    const wa = winners.indexOf(a), wb = winners.indexOf(b);
+    if (wa >= 0 || wb >= 0) return (wa < 0 ? 999 : wa) - (wb < 0 ? 999 : wb);
+    return st[b].lines - st[a].lines || st[b].count - st[a].count || (+a) - (+b);
+  });
+  const medal = i => ['🥇', '🥈', '🥉'][i] || `${i + 1}등`;
+  let facts = '';
+  if (m.phase === 'end') {
+    const map = m.items.map(() => new Set());
+    for (const [p, b] of Object.entries(boards)) {
+      const o = Array.isArray(b.o) && b.o.length === needItems(n) ? b.o : orderFor(T.room, p, m); // 순서 기록이 없으면 같은 방식으로 다시 계산
+      let k = 0;
+      for (let i = 0; i < n * n; i++) { if (i === freeIdx(n)) continue; const f = (b.c || {})[i]; if (f != null && map[o[k]]) map[o[k]].add(String(f)); k++; }
+    }
+    const rows = m.items.map((it, i) => [it, sortNums([...map[i]])]).filter(r => r[1].length).sort((a, b) => b[1].length - a[1].length);
+    const met = Object.fromEntries(players.map(p => [p, new Set(Object.values((boards[p] || {}).c || {}).map(String)).size]));
+    const maxMet = Math.max(0, ...Object.values(met));
+    const social = maxMet ? sortNums(Object.keys(met).filter(p => met[p] === maxMet)) : [];
+    facts = `
+    <div class="award">
+      ${winners.length ? `<div class="a pop"><div class="t">🏆 첫 빙고</div><div class="v">${esc(winners[0])}번</div></div>` : ''}
+      ${social.length ? `<div class="a pop"><div class="t">🤝 가장 많은 친구를 만났어요</div><div class="v">${social.join(', ')}번</div><div class="muted">${maxMet}명</div></div>` : ''}
+    </div>
+    <div class="card"><h2 style="margin-top:0">📒 우리 반 이야기 — 이런 친구들이 있어요</h2>
+      <div class="facts">${rows.length ? rows.map(([it, ns]) => `<div class="f">${esc(it)}<br><b>${ns.join(', ')}번</b></div>`).join('') : '<p class="muted">아직 기록이 없어요.</p>'}</div>
+      <p class="muted" style="margin-bottom:0">※ 학생들이 서로 물어보고 적은 기록이에요.</p></div>`;
+  }
+  $('tmain').innerHTML = `
+    <div class="card">
+      <div class="bar"><h2 style="margin:0">${m.phase === 'end' ? '🏁 빙고 사냥 결과' : `🎯 빙고 사냥 중 · ${n}×${n} · 목표 ${m.goal}줄`}</h2>
+        <div class="row">${m.phase === 'play' ? '<button class="btn red" id="bEnd">끝내고 결과 보기 🏁</button>' : '<button class="btn ghost sm" id="bBack">◀ 다시 이어 하기</button><button class="btn sm" id="bNew">✨ 새 방에서 다시 하기</button>'}</div></div>
+      <div class="winners">🎉 빙고! ${winners.length ? winners.map((w, i) => `<span class="w pop">${medal(i)} ${esc(w)}번</span>`).join('') : '<span class="muted" style="font-size:20px">아직 없어요 — 교실을 돌아다니며 친구를 찾아요!</span>'}</div>
+    </div>
+    ${facts}
+    <div class="card"><h3 style="margin-top:0">친구들 빙고판</h3>
+      <div class="plist">${sorted.map(p => `<div class="pc ${winners.includes(p) ? 'win' : ''}"><div class="row" style="justify-content:space-between"><span class="n">${esc(p)}번</span><span class="l">${st[p].lines}줄</span></div>
+        <div class="muted" style="font-size:14px">${st[p].count}/${needItems(n)}칸</div><div class="pb"><i style="width:${Math.round(st[p].count / needItems(n) * 100)}%"></i></div></div>`).join('')}</div></div>`;
+  if ($('bEnd')) $('bEnd').onclick = () => { if (confirm('빙고 사냥을 끝낼까요?')) setMeta({ phase: 'end' }); };
+  if ($('bBack')) $('bBack').onclick = () => setMeta({ phase: 'play' });
+  if ($('bNew')) $('bNew').onclick = () => SHELL.newRoom();
+}
+
+if (IS_TEACHER) teacherStart(); else studentStart();
+</script>
+</body>
+</html>

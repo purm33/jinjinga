@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>밸런스 게임 — 우리 반 취향 지도</title>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<link rel="stylesheet" href="common.css">
+<link href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@400;700;900&display=swap" rel="stylesheet">
+<style>
+:root{--a:#ff7a59;--b:#4dabf7}
+.vs{display:grid;grid-template-columns:1fr auto 1fr;gap:18px;align-items:stretch}
+.side{border:4px solid var(--line);border-radius:28px;background:#fff;padding:30px 24px;text-align:center;display:flex;flex-direction:column;justify-content:center;gap:12px;box-shadow:0 7px 0 var(--line);transition:all .35s}
+.side .t{font-family:'Jua';font-size:46px;line-height:1.25;word-break:keep-all}
+.side.a{border-color:var(--a)} .side.a .t{color:#d9532f}
+.side.b{border-color:var(--b)} .side.b .t{color:#1c7ed6}
+.side.win{transform:scale(1.03)}
+.side.lose{opacity:.55}
+.side .pct{font-family:'Jua';font-size:64px;line-height:1}
+.side .cnt{font-family:'Jua';font-size:24px;color:var(--muted)}
+.side .ns{font-size:17px;color:var(--muted);word-break:break-all}
+.vsmark{font-family:'Jua';font-size:44px;align-self:center;color:var(--muted)}
+.split{height:26px;border-radius:13px;overflow:hidden;display:flex;margin:16px 0 4px;background:#eee}
+.split i{display:block;height:100%;transition:width .6s}
+.pick{display:block;width:100%;font-family:'Jua';font-size:30px;padding:26px 14px;margin-bottom:14px;border-radius:22px;border:4px solid var(--line);background:#fff;cursor:pointer;line-height:1.3;word-break:keep-all}
+.pick.a{border-color:var(--a);color:#d9532f} .pick.b{border-color:var(--b);color:#1c7ed6}
+.pick.a.on{background:var(--a);color:#fff} .pick.b.on{background:var(--b);color:#fff}
+.mates{display:grid;gap:10px}
+.mate{display:flex;justify-content:space-between;align-items:center;background:#fff;border:3px solid var(--line);border-radius:16px;padding:12px 18px;font-family:'Jua';font-size:24px}
+.sum{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px}
+.sum .q{background:#fff;border:3px solid var(--line);border-radius:14px;padding:10px 14px}
+.sum .q .mini{height:10px;border-radius:5px;display:flex;overflow:hidden;margin-top:6px;background:#eee}
+@media(max-width:700px){.side .t{font-size:28px}.side .pct{font-size:40px}.vs{grid-template-columns:1fr}.vsmark{display:none}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div class="toast" id="toast"></div>
+<script src="common.js"></script>
+<script>
+const GAME = 'balance';   // 파이어베이스 jinjinga/balance/방번호
+const $app = $('app');
+const ref = c => gameRef(GAME, c);
+const DEFAULT_QS = `짜장면 / 짬뽕
+여름 방학 / 겨울 방학
+강아지 / 고양이
+바다 / 산
+떡볶이 / 치킨
+하늘을 나는 능력 / 투명 인간이 되는 능력
+과거로 가기 / 미래로 가기
+혼자 놀기 / 여럿이 놀기
+책 읽기 / 영화 보기
+민트초코 좋아! / 민트초코 싫어!
+비 오는 날 / 맑은 날
+축구 / 피구
+롤러코스터 / 회전목마
+숙제 매일 조금씩 / 주말에 몰아서
+평생 라면만 먹기 / 평생 김밥만 먹기
+노래 잘하기 / 춤 잘하기
+수박 / 귤
+일찍 자고 일찍 일어나기 / 늦게 자고 늦게 일어나기
+말하는 동물 키우기 / 날 수 있는 동물 키우기
+깜짝 파티 받기 / 깜짝 파티 해 주기`;
+const parseQs = txt => txt.split('\n').map(l => l.split('/').map(x => x.trim())).filter(p => p.length >= 2 && p[0] && p[1]).map(p => [p[0], p[1]]);
+
+/* 나와 취향이 비슷한 친구 */
+function matesOf(votes, me, upto) {
+  const same = {}, both = {};
+  for (let i = 0; i < upto; i++) {
+    const v = votes[i] || {}; if (v[me] == null) continue;
+    for (const [n, x] of Object.entries(v)) { if (n === me) continue; both[n] = (both[n] || 0) + 1; if (x === v[me]) same[n] = (same[n] || 0) + 1; }
+  }
+  return Object.keys(both).map(n => ({ n, same: same[n] || 0, both: both[n], pct: Math.round((same[n] || 0) / both[n] * 100) }))
+    .sort((a, b) => b.same - a.same || b.pct - a.pct || (+a.n) - (+b.n));
+}
+
+/* ═════════ 학생 ═════════ */
+const S = { room: null, num: null, d: {}, off: null };
+let JOIN = null;
+function studentStart() {
+  JOIN = studentJoin({ game: GAME, emoji: '⚖️', title: '밸런스 게임', sub: '둘 중 하나만 고른다면? 우리 반 취향 지도를 그려요!',
+    onJoin: (r, n) => { S.room = r; S.num = n; studentListen(); } });
+}
+function studentListen() {
+  if (S.off) S.off();
+  ref(S.room).child('players/' + S.num).set(TS());
+  const r = ref(S.room);
+  const cb = r.on('value', s => { S.d = s.val() || {}; sRender(); });
+  S.off = () => r.off('value', cb);
+}
+function leave() { if (S.off) S.off(); S.off = null; JOIN.leave(); }
+const sHead = () => `<div class="bar"><span class="pill">방 ${esc(S.room)}</span><span class="pill">${esc(S.num)}번</span></div>`;
+function sRender() {
+  const m = S.d.meta;
+  if (!m) { $app.innerHTML = `<div class="wrap"><div class="card center"><h2>방이 사라졌어요</h2><button class="btn" onclick="leave()">처음으로</button></div></div>`; return; }
+  if (m.phase === 'lobby') {
+    $app.innerHTML = `<div class="wrap">${sHead()}<div class="card center"><div class="big-emoji">⚖️</div><h2>곧 시작해요!</h2>
+      <p style="font-size:18px">두 가지 중 <b>내 마음에 더 가까운 것</b>을 골라요.<br>정답은 없어요. 친구들은 어느 쪽일까요?</p>
+      <p class="muted">지금 ${Object.keys(S.d.players || {}).length}명이 들어왔어요.</p><button class="btn ghost sm" onclick="leave()">방 나가기</button></div></div>`;
+    return;
+  }
+  const votes = S.d.votes || {};
+  if (m.phase === 'end') {
+    const mates = matesOf(votes, S.num, m.qs.length).slice(0, 3);
+    $app.innerHTML = `<div class="wrap">${sHead()}<div class="card center pop"><div class="big-emoji">💞</div><h2>나와 취향이 비슷한 친구</h2>
+      ${mates.length && mates[0].same ? `<div class="mates">${mates.map((x, i) => `<div class="mate"><span>${['🥇', '🥈', '🥉'][i]} ${esc(x.n)}번</span><span style="color:var(--pri)">${x.both}개 중 ${x.same}개 같아요</span></div>`).join('')}</div>
+      <p style="font-size:18px">이 친구에게 가서 <b>“우리 뭐가 같았어?”</b> 하고 이야기해 봐요!</p>` : '<p>함께 고른 질문이 아직 없어요.</p>'}
+      <button class="btn ghost sm" onclick="leave()">처음으로</button></div></div>`;
+    return;
+  }
+  const [A, B] = m.qs[m.idx], v = (votes[m.idx] || {}), mine = v[S.num];
+  const head = `${sHead()}<p class="center muted jua" style="font-size:20px;margin:0 0 10px">${m.idx + 1}번째 질문 / ${m.qs.length}개</p>`;
+  if (m.step === 'vote') {
+    $app.innerHTML = `<div class="wrap">${head}<div class="card"><h2 class="center" style="margin-top:0">둘 중 하나만 고른다면?</h2>
+      <button class="pick a ${mine === 0 ? 'on' : ''}" data-v="0">${esc(A)}</button>
+      <div class="center jua muted" style="font-size:24px;margin:-4px 0 10px">VS</div>
+      <button class="pick b ${mine === 1 ? 'on' : ''}" data-v="1">${esc(B)}</button>
+      <p class="center muted">${mine == null ? '골라 주세요!' : '✅ 골랐어요. 결과가 나오기 전까지 바꿀 수 있어요.'}</p></div></div>`;
+    document.querySelectorAll('.pick').forEach(b => b.onclick = () => ref(S.room).child(`votes/${m.idx}/${S.num}`).set(+b.dataset.v).catch(() => toast('결과가 이미 나왔어요!')));
+    return;
+  }
+  const ca = Object.values(v).filter(x => x === 0).length, cb = Object.values(v).filter(x => x === 1).length;
+  const mySide = mine == null ? null : mine === 0 ? A : B, same = mine == null ? 0 : (mine === 0 ? ca : cb) - 1;
+  $app.innerHTML = `<div class="wrap">${head}<div class="card center pop">
+    <p style="font-size:20px">${esc(A)} <b style="color:#d9532f">${ca}명</b> · ${esc(B)} <b style="color:#1c7ed6">${cb}명</b></p>
+    ${mySide ? `<div class="result">나는 <span style="color:${mine === 0 ? '#d9532f' : '#1c7ed6'}">${esc(mySide)}</span> 편!</div><p style="font-size:19px">${same > 0 ? `나와 같은 친구가 <b>${same}명</b> 있어요 🙌` : '이번엔 내가 유일해요! 😎'}</p>` : '<p>이번 질문은 고르지 못했어요.</p>'}
+  </div></div>`;
+}
+
+/* ═════════ 교사 ═════════ */
+const T = { room: null, d: null, off: null };
+let SHELL = null;
+function teacherStart() {
+  $app.innerHTML = `<div class="wrap wide"><div class="thead" id="thead"></div><div id="tmain"></div></div>`;
+  SHELL = teacherShell({ game: GAME, emoji: '⚖️', title: '밸런스 게임', sub: '둘 중 하나! 우리 반 취향 지도',
+    meta: () => ({ phase: 'lobby' }),
+    busy: () => !!(T.d && T.d.meta && T.d.meta.phase === 'play'),
+    onRoom: c => { T.room = c; tListen(); } });
+}
+function tListen() {
+  if (T.off) T.off();
+  const r = ref(T.room);
+  const cb = r.on('value', s => { T.d = s.val() || {}; tRender(); });
+  T.off = () => r.off('value', cb);
+}
+const setMeta = o => ref(T.room).child('meta').update(o);
+const pGrid = ps => ps.length ? ps.map(n => `<div class="ok">${esc(n)}</div>`).join('') : '<p class="note">학생들이 QR 코드나 학생 주소로 들어오면 여기에 번호가 떠요.</p>';
+function tRender() {
+  const m = T.d.meta;
+  if (!m) { $('tmain').innerHTML = '<div class="card center">방을 불러오는 중…</div>'; return; }
+  if (m.phase === 'lobby') return tLobby();
+  if (m.phase === 'play') return tPlay();
+  return tEnd();
+}
+function tLobby() {
+  const players = sortNums(Object.keys(T.d.players || {}));
+  if ($('lob')) { $('pGrid').innerHTML = pGrid(players); $('pCnt').textContent = players.length + '명'; return; }
+  const saved = load('balance_cfg') || {};
+  $('tmain').innerHTML = `<div id="lob">
+    <div class="card"><div class="bar"><h2 style="margin:0">들어온 친구 <span style="color:var(--true)" id="pCnt">${players.length}명</span></h2>
+      <button class="btn green" id="bStart">밸런스 게임 시작 ▶</button></div>
+      <div class="sgrid" id="pGrid">${pGrid(players)}</div></div>
+    <div class="card"><h3 style="margin-top:0">질문 (한 줄에 하나 · <b>왼쪽 / 오른쪽</b>처럼 빗금으로 나눠요)</h3>
+      <textarea class="qedit" id="cQs"></textarea>
+      <div class="row" style="margin-top:8px">
+        <label style="font-size:17px"><input type="checkbox" id="cNums" style="width:auto"> 결과에 어느 쪽을 골랐는지 번호도 보여 주기</label>
+        <label style="font-size:17px"><input type="checkbox" id="cShuf" style="width:auto"> 질문 순서 섞기</label>
+        <span class="muted" id="cInfo"></span>
+        <button class="btn sm ghost" id="cReset" style="margin-left:auto">기본 질문으로 되돌리기</button>
+      </div></div></div>`;
+  $('cQs').value = saved.qs || DEFAULT_QS; $('cNums').checked = saved.nums !== false; $('cShuf').checked = !!saved.shuf;
+  const save = () => { store('balance_cfg', { qs: $('cQs').value, nums: $('cNums').checked, shuf: $('cShuf').checked }); $('cInfo').textContent = `질문 ${parseQs($('cQs').value).length}개`; };
+  ['cQs', 'cNums', 'cShuf'].forEach(id => $(id).oninput = $(id).onchange = save);
+  $('cReset').onclick = () => { $('cQs').value = DEFAULT_QS; save(); };
+  save();
+  $('bStart').onclick = () => {
+    let qs = parseQs($('cQs').value);
+    if (!qs.length) return toast('질문을 한 개 이상 적어 주세요.');
+    if ($('cShuf').checked) qs = shuffle(qs);
+    setMeta({ phase: 'play', qs: qs.slice(0, 60), idx: 0, step: 'vote', nums: $('cNums').checked });
+  };
+}
+function tPlay() {
+  const m = T.d.meta, [A, B] = m.qs[m.idx], v = (T.d.votes || {})[m.idx] || {};
+  const ca = Object.values(v).filter(x => x === 0).length, cb = Object.values(v).filter(x => x === 1).length, tot = ca + cb;
+  const pa = tot ? Math.round(ca / tot * 100) : 0, pb = tot ? 100 - pa : 0;
+  const show = m.step === 'show';
+  const nsOf = x => sortNums(Object.keys(v).filter(n => v[n] === x));
+  const last = m.idx >= m.qs.length - 1;
+  const verdict = !show ? '' : !tot ? '아무도 고르지 않았어요' : ca === cb ? '⚖️ 딱 반반! 팽팽해요' : Math.abs(ca - cb) <= 2 ? '🔥 아슬아슬 접전!' : `우리 반은 <b>${esc(ca > cb ? A : B)}</b> 파!`;
+  $('tmain').innerHTML = `
+    <div class="bar"><span class="jua" style="font-size:30px">⚖️ ${m.idx + 1}번째 질문 <span class="muted" style="font-size:22px">/ ${m.qs.length}개</span></span>
+      <span class="jua" style="font-size:24px">📮 고른 친구 <b style="color:var(--pri)">${tot}</b>명 <span class="muted" style="font-size:18px">/ ${Object.keys(T.d.players || {}).length}명</span></span></div>
+    <div class="vs">
+      <div class="side a ${show && ca > cb ? 'win' : ''} ${show && ca < cb ? 'lose' : ''}"><div class="t">${esc(A)}</div>
+        ${show ? `<div class="pct pop" style="color:var(--a)">${pa}%</div><div class="cnt">${ca}명</div>${m.nums && ca ? `<div class="ns">${nsOf(0).join(', ')}번</div>` : ''}` : ''}</div>
+      <div class="vsmark">VS</div>
+      <div class="side b ${show && cb > ca ? 'win' : ''} ${show && cb < ca ? 'lose' : ''}"><div class="t">${esc(B)}</div>
+        ${show ? `<div class="pct pop" style="color:var(--b)">${pb}%</div><div class="cnt">${cb}명</div>${m.nums && cb ? `<div class="ns">${nsOf(1).join(', ')}번</div>` : ''}` : ''}</div>
+    </div>
+    ${show ? `<div class="split"><i style="width:${pa}%;background:var(--a)"></i><i style="width:${pb}%;background:var(--b)"></i></div><p class="result pop">${verdict}</p>` : ''}
+    <div class="foot"><span>${m.idx > 0 && !show ? '<button class="btn ghost" id="bPrev">◀ 이전 질문</button>' : ''}</span>
+      <div class="row">${!show ? '<button class="btn red" id="bShow">결과 공개! 📊</button>' : last ? '<button class="btn green" id="bEnd">취향 지도 보기 🗺️</button>' : '<button class="btn" id="bNext">다음 질문 ▶</button>'}</div></div>`;
+  const on = (id, f) => { if ($(id)) $(id).onclick = f; };
+  on('bShow', () => setMeta({ step: 'show' }));
+  on('bNext', () => setMeta({ idx: m.idx + 1, step: 'vote' }));
+  on('bPrev', () => setMeta({ idx: m.idx - 1, step: 'show' }));
+  on('bEnd', () => setMeta({ phase: 'end' }));
+}
+function tEnd() {
+  const m = T.d.meta, votes = T.d.votes || {};
+  const rows = m.qs.map(([A, B], i) => { const v = votes[i] || {}; const a = Object.values(v).filter(x => x === 0).length, b = Object.values(v).filter(x => x === 1).length; return { A, B, a, b, t: a + b }; });
+  const close = rows.filter(r => r.t).sort((x, y) => Math.abs(x.a - x.b) / x.t - Math.abs(y.a - y.b) / y.t)[0];
+  const solid = rows.filter(r => r.t).sort((x, y) => Math.abs(y.a - y.b) / y.t - Math.abs(x.a - x.b) / x.t)[0];
+  // 취향 짝꿍: 같은 선택이 가장 많은 두 친구
+  const ps = sortNums([...new Set(Object.values(votes).flatMap(v => Object.keys(v)))]);
+  const pairs = [];
+  for (let i = 0; i < ps.length; i++) for (let j = i + 1; j < ps.length; j++) {
+    let same = 0, both = 0;
+    rows.forEach((_, k) => { const v = votes[k] || {}; if (v[ps[i]] != null && v[ps[j]] != null) { both++; if (v[ps[i]] === v[ps[j]]) same++; } });
+    if (both) pairs.push({ a: ps[i], b: ps[j], same, both });
+  }
+  pairs.sort((x, y) => y.same - x.same || y.same / y.both - x.same / x.both);
+  $('tmain').innerHTML = `
+    <div class="logo">🗺️ 우리 반 취향 지도</div>
+    <div class="award">
+      ${pairs[0] ? `<div class="a pop"><div class="t">💞 취향 짝꿍</div><div class="v">${pairs.slice(0, 3).map(p => `${esc(p.a)}·${esc(p.b)}`).join('<br>')}</div><div class="muted">${pairs[0].both}개 중 ${pairs[0].same}개 같음</div></div>` : ''}
+      ${close ? `<div class="a pop"><div class="t">🔥 가장 팽팽했던 질문</div><div class="v" style="font-size:28px">${esc(close.A)} vs ${esc(close.B)}</div><div class="muted">${close.a} : ${close.b}</div></div>` : ''}
+      ${solid ? `<div class="a pop"><div class="t">🙌 우리 반 마음이 하나!</div><div class="v" style="font-size:28px">${esc(solid.a >= solid.b ? solid.A : solid.B)}</div><div class="muted">${Math.max(solid.a, solid.b)}명이 골랐어요</div></div>` : ''}
+    </div>
+    <div class="card"><div class="sum">${rows.map(r => `<div class="q"><b style="color:#d9532f">${esc(r.A)}</b> ${r.a} : ${r.b} <b style="color:#1c7ed6">${esc(r.B)}</b>
+      <div class="mini"><i style="width:${r.t ? r.a / r.t * 100 : 50}%;background:var(--a)"></i><i style="width:${r.t ? r.b / r.t * 100 : 50}%;background:var(--b)"></i></div></div>`).join('')}</div></div>
+    <p class="center muted" style="font-size:18px">학생 화면에는 <b>나와 취향이 비슷한 친구 TOP 3</b>가 나와요. 그 친구를 찾아가 이야기해 보게 해 주세요!</p>
+    <div class="foot"><button class="btn ghost" id="bBack">◀ 마지막 질문으로</button><button class="btn" id="bNew">✨ 새 방에서 다시 하기</button></div>`;
+  $('bBack').onclick = () => setMeta({ phase: 'play', step: 'show' });
+  $('bNew').onclick = () => SHELL.newRoom();
+}
+
+if (IS_TEACHER) teacherStart(); else studentStart();
+</script>
+</body>
+</html>

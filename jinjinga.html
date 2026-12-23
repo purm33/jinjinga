@@ -6,6 +6,8 @@
 <title>진진가 — 진짜 진짜 가짜, 누구게?</title>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<link rel="stylesheet" href="common.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@400;700;900&display=swap" rel="stylesheet">
 <style>
@@ -117,34 +119,13 @@ textarea{resize:none;min-height:64px}
 <body>
 <div id="app"></div>
 <div class="toast" id="toast"></div>
-
+<script src="common.js"></script>
 <script>
-/* ── 파이어베이스 (사회 프로젝트 vibe-ba579에 임시로 — 1월에 기타 게임 프로젝트로 옮길 예정) ── */
-const FIREBASE_CONFIG = {
-  apiKey: "AIzaSyBm3ivwvaxwKzlFgITgYzfUlGZNV488mC8",
-  authDomain: "vibe-ba579.firebaseapp.com",
-  databaseURL: "https://vibe-ba579-default-rtdb.asia-southeast1.firebasedatabase.app",
-  projectId: "vibe-ba579",
-  storageBucket: "vibe-ba579.firebasestorage.app",
-  messagingSenderId: "875537548934",
-  appId: "1:875537548934:web:02849083e528b4261fb307"
-};
-let db = null;
-try { firebase.initializeApp(FIREBASE_CONFIG); db = firebase.database(); } catch (e) { console.log(e); }
-const ROOT = 'jinjinga';
-const STALE_MS = 12 * 60 * 60 * 1000; // 12시간 지난 방 번호는 다시 쓸 수 있음
+const GAME = 'jjg';            // 파이어베이스 jinjinga/jjg/방번호
 const MAXLEN = 60;
-
-const IS_TEACHER = location.hash.replace('#', '').toLowerCase() === 'teacher';
-const $app = document.getElementById('app');
-const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const TAGS = ['①', '②', '③'];
-const sortNums = a => a.slice().sort((x, y) => (+x) - (+y));
-function toast(m) { const t = document.getElementById('toast'); t.textContent = m; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 2000); }
-function store(k, v) { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
-function load(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
-function shuffle(a) { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
-const roomRef = r => db.ref(`${ROOT}/${r}`);
+const $app = $('app');
+const roomRef = r => gameRef(GAME, r);
 
 /* ── 점수 계산 (교사·학생 공통) ──
    가짜 맞히기 +1, 주인공 맞히기 +2, 주인공은 가짜에 속은 친구 1명당 +1 */
@@ -170,39 +151,10 @@ function computeScores(room) {
 /* ═════════════ 학생 화면 ═════════════ */
 const S = { room: null, num: null, data: null, off: null, draft: null, pickF: null, pickW: null, curKey: null, editing: false };
 
+let JOIN = null;
 function studentStart() {
-  const saved = load('jjg_student');
-  $app.innerHTML = `
-  <div class="wrap">
-    <p style="margin:0"><a href="index.html" style="color:var(--muted);text-decoration:none">◀ 친해지기 활동</a></p>
-    <div class="logo"><b>진</b><b>진</b><i>가</i> 🕵️</div>
-    <p class="sub">진짜 2개, 가짜 1개! 그리고… 누구의 이야기일까?</p>
-    <div class="card">
-      <label class="f">방 번호 (선생님 화면의 4자리)</label>
-      <input id="iRoom" type="tel" inputmode="numeric" maxlength="4" placeholder="예: 3721" value="${esc(saved?.room || '')}">
-      <label class="f">내 번호</label>
-      <input id="iNum" type="tel" inputmode="numeric" maxlength="3" placeholder="예: 7" value="${esc(saved?.num || '')}">
-      <div class="err" id="jErr"></div>
-      <button class="btn big" id="bJoin">들어가기 🚪</button>
-    </div>
-  </div>`;
-  const go = async () => {
-    const r = document.getElementById('iRoom').value.trim();
-    const n = String(parseInt(document.getElementById('iNum').value.trim(), 10) || '');
-    const e = document.getElementById('jErr');
-    if (!/^\d{4}$/.test(r)) return e.textContent = '방 번호 4자리를 확인해 주세요.';
-    if (!/^\d{1,3}$/.test(n) || n === '0') return e.textContent = '내 번호를 숫자로 적어 주세요.';
-    if (!db) return e.textContent = '인터넷 연결을 확인해 주세요.';
-    e.textContent = '확인하는 중…';
-    try {
-      const snap = await roomRef(r).child('meta').get();
-      if (!snap.exists()) return e.textContent = '그런 방이 없어요. 방 번호를 다시 확인해 주세요.';
-    } catch (er) { return e.textContent = '연결에 실패했어요. 잠시 뒤 다시 해 주세요.'; }
-    S.room = r; S.num = n; store('jjg_student', { room: r, num: n });
-    studentListen();
-  };
-  document.getElementById('bJoin').onclick = go;
-  document.getElementById('iNum').onkeydown = ev => { if (ev.key === 'Enter') go(); };
+  JOIN = studentJoin({ game: GAME, emoji: '🕵️', title: '진진가', sub: '진짜 2개, 가짜 1개! 그리고… 누구의 이야기일까?',
+    onJoin: (r, n) => { S.room = r; S.num = n; S.draft = null; studentListen(); } });
 }
 
 function studentListen() {
@@ -224,7 +176,7 @@ function studentRender() {
   if (meta.phase === 'end') return studentEnd();
 }
 
-function leaveRoom() { if (S.off) S.off(); S.off = null; store('jjg_student', null); studentStart(); }
+function leaveRoom() { if (S.off) S.off(); S.off = null; S.draft = null; JOIN.leave(); }
 
 function studentWrite() {
   const mine = (S.data.subs || {})[S.num];
@@ -394,69 +346,25 @@ function studentEnd() {
 /* ═════════════ 교사 화면 (#teacher) ═════════════ */
 const T = { room: null, data: null, off: null };
 
+let SHELL = null;
 function teacherStart() {
-  const last = load('jjg_teacher');
-  $app.innerHTML = `
-  <div class="wrap">
-    <div class="logo"><b>진</b><b>진</b><i>가</i> 🕵️ <span style="font-size:22px;color:var(--muted)">선생님 화면</span></div>
-    <p class="sub">진짜 2개 · 가짜 1개 · 그리고 누구의 이야기일까?</p>
-    <div class="card center">
-      <p style="font-size:18px">방을 만들면 4자리 방 번호가 나와요. 학생들은 크롬북에서 <b>방 번호 + 자기 번호</b>로 들어와요.</p>
-      <button class="btn big" id="bNew">새 방 만들기 ✨</button>
-      ${last ? `<div style="height:12px"></div><button class="btn ghost" id="bLast">하던 방(${esc(last)}) 이어서 하기</button>` : ''}
-      <div class="err" id="tErr"></div>
-    </div>
-    <div class="card">
-      <h3 style="margin-top:0">진행 순서</h3>
-      <ol style="font-size:17px;line-height:1.9;margin:0">
-        <li>학생들이 자기에 대한 문장 3개(진짜 2, 가짜 1)를 써서 냅니다.</li>
-        <li>[게임 시작]을 누르면 친구 순서가 무작위로 정해지고, 한 명씩 문장 3개가 이 화면에 나옵니다.</li>
-        <li>학생들은 크롬북으로 <b>가짜 문장</b>과 <b>주인공 번호</b>를 골라 냅니다. 주인공 학생 화면에는 “표정 관리!”가 떠요.</li>
-        <li>[가짜 공개] → [주인공 공개] → 주인공이 진짜 이야기를 조금 더 들려주기 → [다음 친구]</li>
-      </ol>
-      <p class="muted" style="margin-bottom:0">점수: 가짜 맞히기 +1 · 주인공 맞히기 +2 · 주인공은 가짜에 속은 친구 1명당 +1</p>
-    </div>
-  </div>`;
-  document.getElementById('bNew').onclick = createRoom;
-  const bl = document.getElementById('bLast');
-  if (bl) bl.onclick = async () => {
-    const s = await roomRef(last).child('meta').get();
-    if (!s.exists()) { store('jjg_teacher', null); document.getElementById('tErr').textContent = '그 방은 이제 없어요. 새 방을 만들어 주세요.'; return; }
-    T.room = last; teacherListen();
-  };
+  $app.innerHTML = `<div class="wrap wide"><div class="thead" id="thead"></div><div id="tmain"></div></div>`;
+  SHELL = teacherShell({ game: GAME, emoji: '🕵️', title: '진진가', sub: '진짜 2개 · 가짜 1개 · 그리고 누구의 이야기일까?',
+    meta: () => ({ phase: 'write', idx: 0, step: 'vote' }),
+    busy: () => !!(T.data && T.data.meta && T.data.meta.phase === 'play'),
+    onRoom: code => { T.room = code; teacherListen(); } });
 }
-
-async function createRoom() {
-  const e = document.getElementById('tErr');
-  if (!db) return e.textContent = '파이어베이스에 연결하지 못했어요.';
-  e.textContent = '방 만드는 중…';
-  for (let t = 0; t < 30; t++) {
-    const code = String(1000 + Math.floor(Math.random() * 9000));
-    const now = Date.now();
-    try {
-      // 이미 쓰는 번호면 건너뛰고 다른 번호를 뽑음 (12시간 지난 방은 다시 사용)
-      const res = await roomRef(code).transaction(cur => {
-        if (cur && cur.meta && (now - (cur.meta.created || 0)) < STALE_MS) return; // 사용 중 → 중단
-        return { meta: { phase: 'write', created: now, idx: 0, step: 'vote' } };
-      }, null, false);
-      if (res.committed) { T.room = code; store('jjg_teacher', code); teacherListen(); return; }
-    } catch (er) { console.log(er); }
-  }
-  e.textContent = '방을 만들지 못했어요. 파이어베이스 규칙(jinjinga)을 넣었는지 확인해 주세요.';
-}
-
 function teacherListen() {
   if (T.off) T.off();
   const ref = roomRef(T.room);
   const cb = ref.on('value', snap => { T.data = snap.val(); teacherRender(); });
   T.off = () => ref.off('value', cb);
 }
-const studentURL = () => location.href.split('#')[0];
 const setMeta = obj => roomRef(T.room).child('meta').update(obj);
 
 function teacherRender() {
   const d = T.data;
-  if (!d || !d.meta) { store('jjg_teacher', null); return teacherStart(); }
+  if (!d || !d.meta) { $('tmain').innerHTML = '<div class="card center">방을 불러오는 중…</div>'; return; }
   if (d.meta.phase === 'write') return teacherWrite();
   if (d.meta.phase === 'play') return teacherPlay();
   if (d.meta.phase === 'end') return teacherEnd();
@@ -465,13 +373,16 @@ function teacherRender() {
 function teacherWrite() {
   const subs = T.data.subs || {};
   const done = sortNums(Object.keys(subs));
-  $app.innerHTML = `
-  <div class="wrap wide">
-    <div class="card center">
-      <div class="logo" style="font-size:34px"><b>진</b><b>진</b><i>가</i> 🕵️ 문장 쓰는 시간</div>
-      <p style="font-size:22px;margin:6px 0">방 번호</p>
-      <div class="roomcode">${esc(T.room)}</div>
-      <p class="muted" style="font-size:18px">학생 주소: <b>${esc(studentURL())}</b></p>
+  $('tmain').innerHTML = `
+  <div>
+    <div class="card">
+      <h2 style="margin-top:0">✍️ 문장 쓰는 시간</h2>
+      <ol style="font-size:17px;line-height:1.9;margin:0">
+        <li>학생들은 크롬북으로 QR 코드를 찍거나 학생 주소에 들어가 <b>방 번호 + 자기 번호</b>를 넣어요.</li>
+        <li>나에 대한 문장 3개(진짜 2, 가짜 1)를 써서 제출해요.</li>
+        <li>[게임 시작]을 누르면 한 명씩 이 화면에 문장이 나오고, 학생들은 <b>가짜 문장</b>과 <b>주인공 번호</b>를 골라요.</li>
+      </ol>
+      <p class="muted" style="margin-bottom:0">점수: 가짜 맞히기 +1 · 주인공 맞히기 +2 · 주인공은 가짜에 속은 친구 1명당 +1</p>
     </div>
     <div class="card">
       <div class="bar"><h2 style="margin:0">낸 친구 <span style="color:var(--true)">${done.length}명</span></h2>
@@ -479,16 +390,13 @@ function teacherWrite() {
       <div class="sgrid">${done.length ? done.map(n => `<div class="ok">${esc(n)}</div>`).join('') : '<p class="muted" style="grid-column:1/-1;margin:0">아직 아무도 내지 않았어요. 문장 쓸 시간을 넉넉히 주세요 (5~7분).</p>'}</div>
       <p class="muted" style="margin-bottom:0">※ 3명 이상 내면 시작할 수 있어요. 시작하면 더 이상 내거나 고칠 수 없어요.</p>
     </div>
-    <div class="foot"><button class="btn ghost" id="bHome">처음 화면</button></div>
   </div>`;
   document.getElementById('bStart').onclick = () => {
     if (!confirmBox(`${done.length}명의 문장으로 게임을 시작할까요?`)) return;
     setMeta({ phase: 'play', order: shuffle(done), idx: 0, step: 'vote', perm: shuffle([0, 1, 2]) });
   };
-  document.getElementById('bHome').onclick = teacherHome;
 }
 function confirmBox(m) { return window.confirm(m); }
-function teacherHome() { if (T.off) T.off(); T.off = null; teacherStart(); }
 
 function teacherPlay() {
   const d = T.data, meta = d.meta, subs = d.subs || {};
@@ -503,11 +411,10 @@ function teacherPlay() {
   const shown = meta.step !== 'vote';
   const last = meta.idx >= meta.order.length - 1;
 
-  $app.innerHTML = `
-  <div class="wrap wide">
+  $('tmain').innerHTML = `
+  <div>
     <div class="bar">
       <span class="round">🕵️ ${meta.idx + 1}번째 친구 <span class="muted" style="font-size:22px">/ ${meta.order.length}명</span></span>
-      <span class="pill" style="font-size:18px">방 ${esc(T.room)}</span>
       <span class="round" style="font-size:24px">📮 낸 친구 <b style="color:var(--pri)">${total}</b>명</span>
     </div>
     ${perm.map((oi, k) => {
@@ -526,7 +433,7 @@ function teacherPlay() {
         <div class="msg">🎉 이 문장의 주인공!<br>가짜를 찾은 친구 <b style="color:var(--true)">${fakeRight}명</b> · 주인공을 맞힌 친구 <b style="color:var(--sky)">${whoRight}명</b><br><span class="jua" style="color:var(--pri)">진짜 이야기를 조금 더 들려줄래요? 🎤</span></div>
       </div>` : ''}
     <div class="foot">
-      <button class="btn ghost" id="bHome">처음 화면</button>
+      <span></span>
       <div class="row">
         ${meta.idx > 0 && meta.step === 'vote' ? `<button class="btn ghost" id="bPrev">◀ 이전 친구</button>` : ''}
         ${meta.step === 'vote' ? `<button class="btn red" id="bFake">가짜 공개! 🤥</button>` : ''}
@@ -535,7 +442,6 @@ function teacherPlay() {
       </div>
     </div>
   </div>`;
-  document.getElementById('bHome').onclick = teacherHome;
   const on = (id, f) => { const b = document.getElementById(id); if (b) b.onclick = f; };
   on('bFake', () => setMeta({ step: 'fake' }));
   on('bWho', () => setMeta({ step: 'who' }));
@@ -550,8 +456,8 @@ function teacherEnd() {
   const ranked = all.slice().sort((a, b) => (sc[b] || 0) - (sc[a] || 0));
   const top = (obj) => { const m = Math.max(0, ...Object.values(obj)); return m ? { v: m, who: sortNums(Object.keys(obj).filter(k => obj[k] === m)) } : null; };
   const actor = top(fooled), eye = top(detect);
-  $app.innerHTML = `
-  <div class="wrap wide">
+  $('tmain').innerHTML = `
+  <div>
     <div class="logo">🏆 진진가 결과</div>
     <div class="award">
       ${actor ? `<div class="a pop"><div class="t">🎭 최고의 연기상 (가장 많이 속임)</div><div class="v">${actor.who.join(', ')}번</div><div class="muted">${actor.v}명을 속였어요</div></div>` : ''}
@@ -563,24 +469,15 @@ function teacherEnd() {
     </div>
     <div class="foot">
       <button class="btn ghost" id="bBack">◀ 마지막 친구로</button>
-      <button class="btn" id="bHome">처음 화면 (새 방)</button>
+      <button class="btn" id="bHome">✨ 새 방에서 다시 하기</button>
     </div>
   </div>`;
   document.getElementById('bBack').onclick = () => setMeta({ phase: 'play', step: 'who' });
-  document.getElementById('bHome').onclick = () => { store('jjg_teacher', null); teacherHome(); };
+  document.getElementById('bHome').onclick = () => SHELL.newRoom();
 }
 
 /* ── 시작 ── */
-window.addEventListener('hashchange', () => location.reload());
-if (IS_TEACHER) teacherStart();
-else {
-  const saved = load('jjg_student');
-  if (saved && saved.room && saved.num && db) {
-    roomRef(saved.room).child('meta').get().then(s => {
-      if (s.exists()) { S.room = saved.room; S.num = saved.num; studentListen(); } else studentStart();
-    }).catch(() => studentStart());
-  } else studentStart();
-}
+if (IS_TEACHER) teacherStart(); else studentStart();
 </script>
 </body>
 </html>

@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>우리 반 몇 명?</title>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<link rel="stylesheet" href="common.css">
+<link href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@400;700;900&display=swap" rel="stylesheet">
+<style>
+.qbig{font-family:'Jua';font-size:52px;line-height:1.3;text-align:center;word-break:keep-all;margin:10px 0}
+.qbig em{font-style:normal;color:var(--pri);background:#f1ecff;border-radius:16px;padding:0 14px}
+.yn{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.yn button{font-family:'Jua';font-size:23px;word-break:keep-all;padding:20px 0;border-radius:18px;border:4px solid var(--line);background:#fff;cursor:pointer}
+.yn .y.on{background:var(--true);border-color:var(--true);color:#fff}
+.yn .n.on{background:var(--muted);border-color:var(--muted);color:#fff}
+.stepper{display:flex;align-items:center;justify-content:center;gap:14px}
+.stepper button{width:64px;height:64px;border-radius:50%;font-family:'Jua';font-size:34px;border:3px solid var(--line);background:#fff;cursor:pointer}
+.stepper .v{font-family:'Jua';font-size:64px;min-width:120px;text-align:center;color:var(--pri)}
+input[type=range]{width:100%;accent-color:var(--pri)}
+.reveal{display:flex;align-items:center;justify-content:center;gap:40px;flex-wrap:wrap;background:#fff;border:4px solid var(--sun);border-radius:28px;padding:22px;box-shadow:0 7px 0 #f3d98a}
+.reveal .n{font-family:'Jua';font-size:150px;line-height:1;color:var(--ink)}
+.reveal .n small{font-size:60px}
+.reveal .msg{font-size:24px;line-height:1.7}
+.hist{display:flex;align-items:flex-end;gap:4px;height:140px;margin:18px 0 4px;padding:0 4px;border-bottom:3px solid var(--line)}
+.hist div{flex:1;background:var(--pri2);border-radius:6px 6px 0 0;position:relative;min-width:8px}
+.hist div.hit{background:var(--sun)}
+.hist div.ans{background:var(--true)}
+.hlab{display:flex;gap:4px;padding:0 4px}
+.hlab span{flex:1;text-align:center;font-size:12px;color:var(--muted);min-width:8px}
+.facts{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:10px}
+.facts .f{background:#fff;border:3px solid var(--line);border-radius:14px;padding:10px 14px;font-size:17px}
+.facts .f b{font-family:'Jua';font-size:22px;color:var(--true)}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div class="toast" id="toast"></div>
+<script src="common.js"></script>
+<script>
+const GAME = 'howmany';   // 파이어베이스 jinjinga/howmany/방번호
+const $app = $('app');
+const ref = c => gameRef(GAME, c);
+const DEFAULT_QS = `반려동물을 키우는
+형제나 자매가 있는
+안경을 쓰는
+오늘 아침밥을 먹고 온
+비행기를 타 본
+왼손잡이인
+피아노를 칠 줄 아는
+수영을 할 줄 아는
+매운 떡볶이를 잘 먹는
+생일이 여름(6~8월)인
+1학년 때부터 이 학교에 다닌
+좋아하는 가수가 있는
+자전거를 탈 줄 아는
+지난 방학에 여행을 다녀온
+오늘 8시 전에 일어난`;
+const parseQs = t => t.split('\n').map(x => x.trim().replace(/\s*친구\s*$/, '')).filter(Boolean);
+const PTS = d => d === 0 ? 3 : d === 1 ? 2 : d === 2 ? 1 : 0; // 딱 맞히면 3점, 1명 차이 2점, 2명 차이 1점
+
+function roundInfo(ans) {
+  const list = Object.entries(ans || {});
+  const yes = sortNums(list.filter(([, a]) => a.y === 1).map(([n]) => n));
+  const actual = yes.length;
+  const diffs = list.map(([n, a]) => ({ n, g: a.g, d: Math.abs(a.g - actual) }));
+  const best = diffs.length ? Math.min(...diffs.map(x => x.d)) : null;
+  return { actual, yes, total: list.length, diffs, best, closest: sortNums(diffs.filter(x => x.d === best).map(x => x.n)) };
+}
+function scores(d) {
+  const m = d.meta, sc = {};
+  const last = m.phase === 'end' ? m.qs.length - 1 : (m.step === 'show' ? m.idx : m.idx - 1);
+  for (let i = 0; i <= last; i++) roundInfo((d.ans || {})[i]).diffs.forEach(x => { sc[x.n] = (sc[x.n] || 0) + PTS(x.d); });
+  return sc;
+}
+
+/* ═════════ 학생 ═════════ */
+const S = { room: null, num: null, d: {}, off: null, y: null, g: null, key: null };
+let JOIN = null;
+function studentStart() {
+  JOIN = studentJoin({ game: GAME, emoji: '🙋', title: '우리 반 몇 명?', sub: '우리 반에 이런 친구는 몇 명일까? 예상하고 확인해요!',
+    onJoin: (r, n) => { S.room = r; S.num = n; studentListen(); } });
+}
+function studentListen() {
+  if (S.off) S.off();
+  ref(S.room).child('players/' + S.num).set(TS());
+  const r = ref(S.room);
+  const cb = r.on('value', s => { S.d = s.val() || {}; sRender(); });
+  S.off = () => r.off('value', cb);
+}
+function leave() { if (S.off) S.off(); S.off = null; JOIN.leave(); }
+const sHead = () => `<div class="bar"><span class="pill">방 ${esc(S.room)}</span><span class="pill">${esc(S.num)}번</span></div>`;
+function sRender() {
+  const m = S.d.meta;
+  if (!m) { $app.innerHTML = `<div class="wrap"><div class="card center"><h2>방이 사라졌어요</h2><button class="btn" onclick="leave()">처음으로</button></div></div>`; return; }
+  const N = Object.keys(S.d.players || {}).length;
+  if (m.phase === 'lobby') {
+    $app.innerHTML = `<div class="wrap">${sHead()}<div class="card center"><div class="big-emoji">🙋</div><h2>곧 시작해요!</h2>
+      <p style="font-size:18px">“우리 반에 ○○한 친구는 몇 명일까?”<br><b>나는 어떤지</b> 고르고, <b>몇 명일지</b> 예상해요.</p>
+      <p class="muted">지금 ${N}명이 들어왔어요.</p><button class="btn ghost sm" onclick="leave()">방 나가기</button></div></div>`;
+    return;
+  }
+  const sc = scores(S.d), myScore = `<p class="center muted">내 점수: <b style="color:var(--pri);font-size:20px">${sc[S.num] || 0}점</b></p>`;
+  if (m.phase === 'end') {
+    const ranked = Object.keys(sc).sort((a, b) => sc[b] - sc[a]);
+    const rank = ranked.findIndex(n => sc[n] === (sc[S.num] || 0)) + 1;
+    $app.innerHTML = `<div class="wrap">${sHead()}<div class="card center pop"><div class="big-emoji">🎉</div><h2>끝!</h2>
+      <div class="result">내 점수 <span style="color:var(--pri)">${sc[S.num] || 0}점</span></div>${sc[S.num] ? `<p style="font-size:20px">${rank}등이에요!</p>` : ''}
+      <p class="muted">우리 반 친구들에 대해 새로 알게 된 것이 있나요? 💛</p><button class="btn ghost sm" onclick="leave()">처음으로</button></div></div>`;
+    return;
+  }
+  const q = m.qs[m.idx], mine = ((S.d.ans || {})[m.idx] || {})[S.num];
+  const head = `${sHead()}<p class="center muted jua" style="font-size:20px;margin:0 0 10px">${m.idx + 1}번째 질문 / ${m.qs.length}개</p>`;
+  if (m.step === 'ans') {
+    if (S.key !== m.idx) { S.key = m.idx; S.y = mine ? mine.y : null; S.g = mine ? mine.g : Math.round(N / 2); }
+    const max = Math.max(N, 1);
+    if (S.g > max) S.g = max;
+    // 다른 친구가 낼 때마다 다시 그리면 슬라이더가 튀니까, 바뀐 게 없으면 그대로 둠
+    const sig = [m.idx, N, JSON.stringify(mine || null), sc[S.num] || 0].join('|');
+    if ($('bSend') && S.sig === sig) return;
+    S.sig = sig;
+    $app.innerHTML = `<div class="wrap">${head}
+      <div class="card"><h2 class="center" style="margin-top:0">우리 반에서 <span style="color:var(--pri)">${esc(q)}</span> 친구는?</h2>
+        <h3>1. 나는? 🙋</h3>
+        <div class="yn"><button class="y ${S.y === 1 ? 'on' : ''}" data-y="1">나도 그래요!</button><button class="n ${S.y === 0 ? 'on' : ''}" data-y="0">나는 아니에요</button></div>
+        <h3>2. 우리 반에서 몇 명일까? 🤔 <span class="muted" style="font-size:15px">(지금 들어온 친구 ${N}명, 나 포함)</span></h3>
+        <div class="stepper"><button id="gm">−</button><div class="v" id="gv">${S.g}명</div><button id="gp">+</button></div>
+        <input type="range" id="gr" min="0" max="${max}" value="${S.g}">
+      </div>
+      <div class="err" id="aErr"></div>
+      <button class="btn big" id="bSend">${mine ? '고쳐서 다시 내기' : '내기 📮'}</button>
+      ${mine ? '<p class="center muted">✅ 냈어요. 정답 공개 전까지 바꿀 수 있어요.</p>' : ''}${myScore}</div>`;
+    document.querySelectorAll('.yn button').forEach(b => b.onclick = () => { S.y = +b.dataset.y; document.querySelectorAll('.yn button').forEach(x => x.classList.toggle('on', +x.dataset.y === S.y)); });
+    const setG = v => { S.g = Math.max(0, Math.min(max, v)); $('gv').textContent = S.g + '명'; $('gr').value = S.g; };
+    $('gm').onclick = () => setG(S.g - 1); $('gp').onclick = () => setG(S.g + 1); $('gr').oninput = () => setG(+$('gr').value);
+    $('bSend').onclick = () => {
+      if (S.y === null) return $('aErr').textContent = '1번: 나는 어떤지 먼저 골라 주세요.';
+      ref(S.room).child(`ans/${m.idx}/${S.num}`).set({ y: S.y, g: S.g }).then(() => toast('냈어요! 📮')).catch(() => toast('정답이 이미 공개됐어요!'));
+    };
+    return;
+  }
+  const info = roundInfo((S.d.ans || {})[m.idx]);
+  const d = mine ? Math.abs(mine.g - info.actual) : null;
+  $app.innerHTML = `<div class="wrap">${head}<div class="card center pop">
+    <p style="font-size:19px;margin:0">${esc(q)} 친구는…</p>
+    <div class="result" style="font-size:54px;color:var(--pri)">${info.actual}명!</div>
+    ${mine ? `<p style="font-size:20px">내 예상 <b>${mine.g}명</b> → ${d === 0 ? '🎯 딱 맞았어요! +3' : d <= 2 ? `아깝다! ${d}명 차이 +${PTS(d)}` : `${d}명 차이`}</p>
+      ${mine.y === 1 ? `<p>나와 같은 친구가 <b>${info.actual - 1}명</b> 있어요 🙌</p>` : ''}` : '<p>이번 질문은 내지 못했어요.</p>'}
+  </div>${myScore}</div>`;
+}
+
+/* ═════════ 교사 ═════════ */
+const T = { room: null, d: null, off: null };
+let SHELL = null;
+function teacherStart() {
+  $app.innerHTML = `<div class="wrap wide"><div class="thead" id="thead"></div><div id="tmain"></div></div>`;
+  SHELL = teacherShell({ game: GAME, emoji: '🙋', title: '우리 반 몇 명?', sub: '나는 어떤지 고르고, 몇 명일지 예상하기',
+    meta: () => ({ phase: 'lobby' }),
+    busy: () => !!(T.d && T.d.meta && T.d.meta.phase === 'play'),
+    onRoom: c => { T.room = c; tListen(); } });
+}
+function tListen() {
+  if (T.off) T.off();
+  const r = ref(T.room);
+  const cb = r.on('value', s => { T.d = s.val() || {}; tRender(); });
+  T.off = () => r.off('value', cb);
+}
+const setMeta = o => ref(T.room).child('meta').update(o);
+const pGrid = ps => ps.length ? ps.map(n => `<div class="ok">${esc(n)}</div>`).join('') : '<p class="note">학생들이 QR 코드나 학생 주소로 들어오면 여기에 번호가 떠요.</p>';
+function tRender() {
+  const m = T.d.meta;
+  if (!m) { $('tmain').innerHTML = '<div class="card center">방을 불러오는 중…</div>'; return; }
+  if (m.phase === 'lobby') return tLobby();
+  if (m.phase === 'play') return tPlay();
+  return tEnd();
+}
+function tLobby() {
+  const players = sortNums(Object.keys(T.d.players || {}));
+  if ($('lob')) { $('pGrid').innerHTML = pGrid(players); $('pCnt').textContent = players.length + '명'; return; }
+  const saved = load('howmany_cfg') || {};
+  $('tmain').innerHTML = `<div id="lob">
+    <div class="card"><div class="bar"><h2 style="margin:0">들어온 친구 <span style="color:var(--true)" id="pCnt">${players.length}명</span></h2>
+      <button class="btn green" id="bStart">시작 ▶</button></div>
+      <div class="sgrid" id="pGrid">${pGrid(players)}</div></div>
+    <div class="card"><h3 style="margin-top:0">질문 — “우리 반에서 ______ 친구는 몇 명?” 빈칸에 들어갈 말 (한 줄에 하나)</h3>
+      <textarea class="qedit" id="cQs"></textarea>
+      <div class="row" style="margin-top:8px">
+        <label style="font-size:17px"><input type="checkbox" id="cNums" style="width:auto"> 정답 공개 때 ‘나도 그래요’ 친구 번호 보여 주기</label>
+        <span class="muted" id="cInfo"></span>
+        <button class="btn sm ghost" id="cReset" style="margin-left:auto">기본 질문으로 되돌리기</button>
+      </div>
+      <p class="muted" style="margin-bottom:0">점수: 딱 맞히면 3점 · 1명 차이 2점 · 2명 차이 1점. 친구가 말하기 곤란할 수 있는 질문(가정 형편, 몸무게 등)은 넣지 않아요.</p></div></div>`;
+  $('cQs').value = saved.qs || DEFAULT_QS; $('cNums').checked = !!saved.nums;
+  const save = () => { store('howmany_cfg', { qs: $('cQs').value, nums: $('cNums').checked }); $('cInfo').textContent = `질문 ${parseQs($('cQs').value).length}개`; };
+  ['cQs', 'cNums'].forEach(id => $(id).oninput = $(id).onchange = save);
+  $('cReset').onclick = () => { $('cQs').value = DEFAULT_QS; save(); };
+  save();
+  $('bStart').onclick = () => {
+    const qs = parseQs($('cQs').value);
+    if (!qs.length) return toast('질문을 한 개 이상 적어 주세요.');
+    if (Object.keys(T.d.players || {}).length < 2) return toast('친구가 2명 이상 들어와야 해요.');
+    setMeta({ phase: 'play', qs: qs.slice(0, 60), idx: 0, step: 'ans', nums: $('cNums').checked });
+  };
+}
+function tPlay() {
+  const m = T.d.meta, q = m.qs[m.idx], ans = (T.d.ans || {})[m.idx] || {}, N = Object.keys(T.d.players || {}).length;
+  const info = roundInfo(ans), show = m.step === 'show', last = m.idx >= m.qs.length - 1;
+  let hist = '';
+  if (show) {
+    const top = Math.max(N, info.actual, ...info.diffs.map(x => x.g), 1);
+    const cnt = [...Array(top + 1)].map((_, g) => info.diffs.filter(x => x.g === g).length);
+    const mx = Math.max(1, ...cnt);
+    hist = `<div class="card"><h3 style="margin:0">친구들의 예상 <span class="muted" style="font-size:16px">(초록 막대 = 진짜 인원)</span></h3>
+      <div class="hist">${cnt.map((c, g) => `<div class="${g === info.actual ? 'ans' : ''}" style="height:${g === info.actual && !c ? 6 : c / mx * 100}%" title="${g}명: ${c}"></div>`).join('')}</div>
+      <div class="hlab">${cnt.map((_, g) => `<span>${g % (top > 30 ? 5 : top > 15 ? 2 : 1) === 0 ? g : ''}</span>`).join('')}</div></div>`;
+  }
+  $('tmain').innerHTML = `
+    <div class="bar"><span class="jua" style="font-size:30px">🙋 ${m.idx + 1}번째 질문 <span class="muted" style="font-size:22px">/ ${m.qs.length}개</span></span>
+      <span class="jua" style="font-size:24px">📮 낸 친구 <b style="color:var(--pri)">${info.total}</b>명 <span class="muted" style="font-size:18px">/ ${N}명</span></span></div>
+    <div class="card"><div class="qbig">우리 반에서 <em>${esc(q)}</em> 친구는<br>몇 명일까?</div></div>
+    ${show ? `<div class="reveal pop"><div class="n">${info.actual}<small>명</small></div>
+      <div class="msg">🎯 가장 가깝게 예상한 친구<br><b style="font-size:30px;color:var(--pri)">${info.closest.length ? info.closest.join(', ') + '번' : '-'}</b>${info.best != null ? ` <span class="muted">(${info.best === 0 ? '딱 맞힘!' : info.best + '명 차이'})</span>` : ''}
+      ${m.nums && info.yes.length ? `<br>🙋 나도 그래요: ${info.yes.join(', ')}번` : ''}</div></div>${hist}` : ''}
+    <div class="foot"><span>${m.idx > 0 && !show ? '<button class="btn ghost" id="bPrev">◀ 이전 질문</button>' : ''}</span>
+      <div class="row">${!show ? '<button class="btn red" id="bShow">정답 공개! 🎉</button>' : last ? '<button class="btn green" id="bEnd">결과 보기 🏆</button>' : '<button class="btn" id="bNext">다음 질문 ▶</button>'}</div></div>`;
+  const on = (id, f) => { if ($(id)) $(id).onclick = f; };
+  on('bShow', () => setMeta({ step: 'show' }));
+  on('bNext', () => setMeta({ idx: m.idx + 1, step: 'ans' }));
+  on('bPrev', () => setMeta({ idx: m.idx - 1, step: 'show' }));
+  on('bEnd', () => setMeta({ phase: 'end' }));
+}
+function tEnd() {
+  const m = T.d.meta, sc = scores(T.d);
+  const ranked = Object.keys(sc).sort((a, b) => sc[b] - sc[a] || (+a) - (+b));
+  const levels = [...new Set(ranked.map(n => sc[n]))];
+  const facts = m.qs.map((q, i) => [q, roundInfo((T.d.ans || {})[i])]).filter(([, r]) => r.total);
+  $('tmain').innerHTML = `
+    <div class="logo">🏆 우리 반 몇 명? 결과</div>
+    ${ranked.length ? `<div class="award"><div class="a pop"><div class="t">🔮 예상왕</div><div class="v">${ranked.filter(n => sc[n] === levels[0]).join(', ')}번</div><div class="muted">${levels[0]}점</div></div></div>` : ''}
+    <div class="card"><h2 style="margin-top:0">📒 우리 반은 이래요</h2>
+      <div class="facts">${facts.map(([q, r]) => `<div class="f">${esc(q)} 친구 <b>${r.actual}명</b> <span class="muted">/ ${r.total}명</span></div>`).join('')}</div></div>
+    <div class="card"><h2 style="margin-top:0">점수 순위</h2>
+      <div class="rank">${ranked.map(n => { const i = levels.indexOf(sc[n]); return `<div class="r ${i < 3 ? 'g' + (i + 1) : ''}"><span>${['🥇', '🥈', '🥉'][i] || ''} ${esc(n)}번</span><span style="color:var(--pri)">${sc[n]}점</span></div>`; }).join('')}</div></div>
+    <div class="foot"><button class="btn ghost" id="bBack">◀ 마지막 질문으로</button><button class="btn" id="bNew">✨ 새 방에서 다시 하기</button></div>`;
+  $('bBack').onclick = () => setMeta({ phase: 'play', step: 'show' });
+  $('bNew').onclick = () => SHELL.newRoom();
+}
+
+if (IS_TEACHER) teacherStart(); else studentStart();
+</script>
+</body>
+</html>
